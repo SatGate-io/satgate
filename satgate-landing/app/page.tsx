@@ -174,7 +174,7 @@ export default function TradingPage() {
           <p className="mb-4 text-2xl font-semibold text-white md:text-3xl">{tagline}</p>
           <p className="mb-4 text-base font-medium text-cyan-300">{worksToday}</p>
           <a
-            href="https://cloud.satgate.io/cloud/signup"
+            href={signupUrl}
             className="mb-8 inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 px-8 py-3 font-bold text-white shadow-lg shadow-purple-500/20 transition hover:from-purple-500 hover:to-cyan-500"
           >
             Join the early-access list <ArrowRight size={16} aria-hidden="true" />

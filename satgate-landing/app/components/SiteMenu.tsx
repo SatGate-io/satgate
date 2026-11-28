@@ -25,7 +25,7 @@ export default function SiteMenu({ signupUrl }: { signupUrl: string }) {
           <Link href="/sandbox" className="hover:text-white transition">Demo</Link>
           <Link href="/pricing" className="hover:text-white transition">Pricing</Link>
           <a href="https://cloud.satgate.io/docs" target="_blank" rel="noopener noreferrer" className="hover:text-white transition">Docs</a>
-          <a href={signupUrl} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-3 py-1.5 font-bold text-black hover:bg-gray-200 transition">Start free trial</a>
+          <a href={signupUrl} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-3 py-1.5 font-bold text-black hover:bg-gray-200 transition">Join the early-access list</a>
           <a href="https://cloud.satgate.io/cloud/login" target="_blank" rel="noopener noreferrer" className="rounded-full border border-purple-500/40 px-3 py-1.5 text-purple-300 hover:border-purple-400 hover:text-purple-200 transition">Cloud login</a>
         </div>
 
@@ -135,7 +135,7 @@ export default function SiteMenu({ signupUrl }: { signupUrl: string }) {
             onClick={() => setMobileMenuOpen(false)}
             className="block bg-white text-black font-bold transition py-3 px-4 rounded-lg"
           >
-            Start free trial
+            Join the early-access list
           </a>
           <a
             href="https://cloud.satgate.io/cloud/login"
