@@ -19,7 +19,7 @@ try {
       ? route.continue() : route.abort();
   });
   const page = await context.newPage();
-  assert.equal((await page.goto(`${origin}/`)).status(), 200);
+  assert.equal((await page.goto(`${origin}/trading`)).status(), 200);
 
   // K1–K3 and the revised Robinhood introduction.
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(),
@@ -50,6 +50,8 @@ try {
   assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), description);
   assert.equal(await page.locator('meta[property="og:title"]').getAttribute('content'), title);
   assert.equal(await page.locator('meta[property="og:description"]').getAttribute('content'), description);
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), 'https://satgate.io/trading');
+  assert.equal(await page.getByRole('link', { name: 'Powered by the SatGate economic firewall.', exact: true }).getAttribute('href'), '/');
 
   await page.setViewportSize({ width: 390, height: 900 });
   const menu = page.getByRole('navigation');
@@ -64,9 +66,11 @@ try {
   const personalLink = page.getByRole('link', { name: earlyAccessLabel, exact: true });
   assert.equal(await personalLink.count(), 1);
   assert.equal(await personalLink.getAttribute('href'), personalSignup);
+  assert.equal(await page.getByRole('link', { name: 'See which brokerages work', exact: true }).getAttribute('href'), '/trading');
+  assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Start free trial', exact: true }).getAttribute('href'), signup);
 
   // K5 and the platform's unchanged links.
-  assert.equal((await page.goto(`${origin}/platform`)).status(), 200);
+  assert.equal((await page.goto(`${origin}/`)).status(), 200);
   const platformCopy = page.locator('p').filter({
     hasText: 'Letting an AI agent trade? Set one limit across Robinhood and Kalshi. Early access, pending approval.',
   });
@@ -75,15 +79,15 @@ try {
   const trialLinks = page.getByRole('link', { name: 'Start free trial', exact: true });
   assert.ok(await trialLinks.count());
   for (const link of await trialLinks.all()) assert.equal(await link.getAttribute('href'), signup);
-  assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/platform: old trading CTA');
+  assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/: old trading CTA');
 
   assert.equal((await page.goto(`${origin}/sandbox`)).status(), 200);
   assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/sandbox: old trading CTA');
 
-  const redirect = await context.request.get(`${origin}/trading`, { maxRedirects: 0 });
+  const redirect = await context.request.get(`${origin}/platform`, { maxRedirects: 0 });
   assert.equal(redirect.status(), 308);
   assert.equal(redirect.headers().location, '/');
-  console.log('PASS K1–K5, Robinhood introduction, early-access links, unchanged metadata and trial copy, and /trading redirect');
+  console.log('PASS K1–K5, Robinhood introduction, early-access links, unchanged metadata and trial copy, and /platform redirect');
 } finally {
   await browser.close();
 }

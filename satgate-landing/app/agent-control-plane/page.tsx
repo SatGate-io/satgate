@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import Image from "next/image";
 import {
   ArrowRight,
   Bot,
@@ -204,32 +203,6 @@ export default function AgentControlPlanePage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <nav className="border-b border-white/10 bg-black/35 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="flex items-center gap-3">
-            <Image
-              src="/logo_white_transparent.png"
-              alt="SatGate"
-              width={36}
-              height={36}
-              className="h-8 w-8"
-            />
-            <span className="text-lg font-bold tracking-tight">SatGate</span>
-          </Link>
-          <div className="hidden items-center gap-6 text-sm text-slate-300 md:flex">
-            <Link href="/govern" className="hover:text-white">Enterprise</Link>
-            <Link href="/agents" className="hover:text-white">Agents</Link>
-            <a href="https://cloud.satgate.io/docs" className="hover:text-white">Docs</a>
-            <a
-              href="https://cloud.satgate.io/cloud/login"
-              className="rounded-full border border-cyan-400/40 px-4 py-2 text-cyan-200 hover:bg-cyan-400/10"
-            >
-              Open Cloud
-            </a>
-          </div>
-        </div>
-      </nav>
-
       <section className="relative overflow-hidden border-b border-white/10 px-5 py-20 sm:px-8 lg:py-28">
         <div className="absolute left-1/2 top-0 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-purple-600/20 blur-3xl" />
         <div className="absolute right-0 top-24 h-96 w-96 rounded-full bg-cyan-500/15 blur-3xl" />

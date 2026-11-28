@@ -12,6 +12,8 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text()
 
 home = read('app/page.tsx')
+trading = read('app/trading/page.tsx')
+home_copy = read('app/components/HomeClient.tsx')
 pricing = read('app/pricing/page.tsx')
 robots = read('app/robots.ts')
 
@@ -21,8 +23,9 @@ if canonical_org_nodes != 1:
 if "description: 'SatGate is an economic firewall for agent workloads." not in home:
     failures.append('homepage Organization JSON-LD must use the current economic-firewall description')
 for stale in ['Evidence Packs after every decision', 'Evidence Pack receipts after every decision']:
-    if stale in home:
-        failures.append(f'homepage contains overbroad proof claim: {stale}')
+    for label, copy in [('homepage', home + home_copy), ('trading page', trading)]:
+        if stale in copy:
+            failures.append(f'{label} contains overbroad proof claim: {stale}')
 
 for stale in ['robot customer', 'Trust-as-a-Service for enterprise deals', 'L402 — cryptographic proof-of-budget']:
     if stale.lower() in pricing.lower():
