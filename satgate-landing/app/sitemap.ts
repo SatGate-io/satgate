@@ -55,6 +55,7 @@ const staticRoutes: SitemapEntry[] = [
   { path: '/economic-firewall-readiness-grader', lastModified: '2026-05-05', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/tools', lastModified: '2026-09-30', changeFrequency: 'weekly', priority: 0.8 },
   { path: '/design-partners', lastModified: '2026-05-02', changeFrequency: 'monthly', priority: 0.6 },
+  { path: '/why', lastModified: '2026-11-29', changeFrequency: 'monthly', priority: 0.5 },
   { path: '/privacy', lastModified: '2026-05-05', changeFrequency: 'yearly', priority: 0.3 },
   { path: '/terms', lastModified: '2026-05-05', changeFrequency: 'yearly', priority: 0.3 },
 ];
