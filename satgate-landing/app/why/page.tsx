@@ -13,16 +13,29 @@ export const metadata: Metadata = {
     description,
     url: 'https://satgate.io/why',
     type: 'website',
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: "SatGate: an economic firewall for AI agents" }],
   },
   twitter: {
+    card: 'summary_large_image',
     title,
     description,
   },
 };
 
 export default function WhyPage() {
+  const webPageJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title,
+    description,
+    url: 'https://satgate.io/why',
+    dateModified: '2026-11-29',
+    isPartOf: { '@type': 'WebSite', name: 'SatGate', url: 'https://satgate.io' },
+  };
+
   return (
     <div className="min-h-screen bg-black text-gray-100 font-sans">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(webPageJsonLd) }} />
       <main className="max-w-3xl mx-auto px-6 py-16">
         <h1 className="text-4xl font-bold mb-2">{title}</h1>
         <p className="text-gray-500 mb-12">Wayne Mattadeen, founder of SatGate</p>
