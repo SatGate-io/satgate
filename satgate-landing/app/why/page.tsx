@@ -24,7 +24,8 @@ export default function WhyPage() {
   return (
     <div className="min-h-screen bg-black text-gray-100 font-sans">
       <main className="max-w-3xl mx-auto px-6 py-16">
-        <h1 className="text-4xl font-bold mb-8">{title}</h1>
+        <h1 className="text-4xl font-bold mb-2">{title}</h1>
+        <p className="text-gray-500 mb-12">Wayne Mattadeen, founder of SatGate</p>
 
         <div className="prose prose-invert prose-gray max-w-none space-y-8">
           <p className="text-gray-400 leading-relaxed">
