@@ -127,6 +127,41 @@ export default function SiteMenu() {
           >
             Blog
           </Link>
+          <Link
+            href="/roi-calculator"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
+          >
+            ROI Calculator
+          </Link>
+          <Link
+            href="/policy-to-proof"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
+          >
+            Rules and Receipts
+          </Link>
+          <Link
+            href="/protect"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
+          >
+            Control Demo
+          </Link>
+          <Link
+            href="/pay"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
+          >
+            Payments Demo
+          </Link>
+          <Link
+            href="/agents"
+            onClick={() => setMobileMenuOpen(false)}
+            className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
+          >
+            Agents
+          </Link>
           <a
             href="https://cloud.satgate.io/docs"
             target="_blank"
