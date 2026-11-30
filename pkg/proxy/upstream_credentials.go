@@ -2,9 +2,13 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/satgate-io/satgate/pkg/config"
 	"github.com/satgate-io/satgate/pkg/macaroon"
@@ -497,7 +501,42 @@ func (t *upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error)
 			}
 		}
 	}
+	if pending, ok := l402PendingFrom(out.Context()); ok {
+		return t.roundTripAfterL402Dial(out, pending)
+	}
 	return t.base.RoundTrip(out)
+}
+
+// roundTripAfterL402Dial dials, records the payment hash, then writes the
+// request. A dial error returns before the hash is recorded.
+func (t *upstreamTransport) roundTripAfterL402Dial(req *http.Request, pending l402Pending) (*http.Response, error) {
+	base, ok := t.base.(*http.Transport)
+	if !ok || base == nil {
+		return nil, fmt.Errorf("l402 upstream transport is not available")
+	}
+	cloned := base.Clone()
+	dial := cloned.DialContext
+	if dial == nil {
+		d := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+		dial = d.DialContext
+	}
+	var once sync.Once
+	var consumeErr error
+	cloned.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		once.Do(func() {
+			consumeErr = t.g.consumeL402Proof(ctx, pending.route.Name, pending.hash)
+		})
+		if consumeErr != nil {
+			conn.Close()
+			return nil, consumeErr
+		}
+		return conn, nil
+	}
+	return cloned.RoundTrip(req)
 }
 
 // cleanTrailer removes from a request's trailers what removeGatewayCredentials
