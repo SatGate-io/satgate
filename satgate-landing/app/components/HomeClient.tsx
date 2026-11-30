@@ -26,7 +26,7 @@ const LandingPage = () => {
           {/* Left: Copy */}
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-900/30 border border-purple-500/30 text-purple-300 text-xs font-mono mb-6">
-              <Zap size={12} /> Economic firewall for agents
+              <Zap size={12} /> AI within limits
             </div>
             <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight mb-6">
               An economic firewall<br/>
@@ -552,8 +552,7 @@ const LandingPage = () => {
       </section>
 
       {/* CTA / Footer */}
-      <footer className="py-20 border-t border-gray-800">
-        <div className="max-w-6xl mx-auto px-6">
+      <SiteFooter>
           <div className="text-center mb-12">
             <h2 className="text-3xl font-bold mb-6">Ready to set limits for your agents?</h2>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-4">
@@ -570,6 +569,16 @@ const LandingPage = () => {
             </p>
           </div>
 
+      </SiteFooter>
+    </div>
+  );
+};
+
+export function SiteFooter({ children }: { children?: React.ReactNode }) {
+  return (
+      <footer className="py-20 border-t border-gray-800">
+        <div className="max-w-6xl mx-auto px-6">
+          {children}
           <div className="grid grid-cols-1 gap-8 border-t border-gray-800 py-12 sm:grid-cols-2 lg:grid-cols-6">
             <div className="lg:col-span-2">
               <div className="flex items-center gap-2 mb-4">
@@ -612,6 +621,7 @@ const LandingPage = () => {
             <div>
               <h4 className="mb-4 font-bold text-white">Company</h4>
               <ul className="space-y-2 text-sm text-gray-500">
+                <li><Link href="/why" className="hover:text-white transition">Why SatGate</Link></li>
                 <li><Link href="/design-partners" className="hover:text-white transition">Design Partners</Link></li>
                 <li><Link href="/security" className="hover:text-white transition">Security</Link></li>
                 <li><Link href="/terms" className="hover:text-white transition">Terms</Link></li>
@@ -626,9 +636,8 @@ const LandingPage = () => {
           </div>
         </div>
       </footer>
-    </div>
   );
-};
+}
 
 // Simple helper component for features
 type FeatureCardProps = { icon: React.ReactNode; title: string; desc: string };

@@ -43,7 +43,7 @@ REQUIRED = {
     "app/components/HomeClient.tsx": [
         "Keep your AI agents within budget on the paid services they use. Make external agents pay before they use yours.",
         "You set the rules. SatGate enforces them on every request.",
-        "Economic firewall for agents",
+        "AI within limits",
     ],
     "app/policy-to-proof/page.tsx": [
         "From policy to proof for agentic API access.",
