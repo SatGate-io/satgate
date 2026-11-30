@@ -861,6 +861,7 @@ func TestCapabilityValidate_ValidToken(t *testing.T) {
 	body := strings.NewReader(`{"token":"` + token + `"}`)
 	req := httptest.NewRequest("POST", "/api/capability/validate", body)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Admin-Token", "admin-secret")
 	w := httptest.NewRecorder()
 	gw.ServeHTTP(w, req)
 
@@ -883,6 +884,7 @@ func TestCapabilityValidate_InvalidToken(t *testing.T) {
 	body := strings.NewReader(`{"token":"garbage"}`)
 	req := httptest.NewRequest("POST", "/api/capability/validate", body)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Admin-Token", "admin-secret")
 	w := httptest.NewRecorder()
 	gw.ServeHTTP(w, req)
 
@@ -1061,7 +1063,7 @@ func TestDemoRoutes_ReturnMockData(t *testing.T) {
 	for _, name := range demoNames {
 		t.Run(name, func(t *testing.T) {
 			cfg := &config.Config{
-				Server: config.ServerConfig{Listen: ":8080"},
+				Server: config.ServerConfig{Listen: ":8080", DemoRouteNames: true},
 				Upstreams: map[string]config.Upstream{
 					"backend": {URL: upstream.URL},
 				},

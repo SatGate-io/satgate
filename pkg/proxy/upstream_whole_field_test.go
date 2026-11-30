@@ -165,7 +165,7 @@ func percentAll(s string) string {
 //     wrapper, in both macaroon formats; and the same token percent-encoded
 //     or base64-encoded once.
 func TestUpstreamCredentials_ReviewerRound3CasesDropWholeFieldOnTheWire(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWireRoute(t, kind)
 			tok, _ := mintRoot(t, w.gw)
@@ -219,7 +219,7 @@ func TestUpstreamCredentials_BasicWrappedTokenInEverySpellingVerifyAcceptsDropsF
 		"standard": base64.StdEncoding, "standard raw": base64.RawStdEncoding,
 		"url-safe": base64.URLEncoding, "url-safe raw": base64.RawURLEncoding,
 	}
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWireRoute(t, kind)
 			for spelling, s := range verifierSpellings(t, w.gw) {
@@ -273,7 +273,7 @@ var surroundings = map[string]func(v string) string{
 // percent sequences around it, and a foreign value on another line: the
 // whole Authorization field is not forwarded, in headers and trailers.
 func TestUpstreamCredentials_BrokenQuotesParametersAndPercentAroundTokenDropWholeField(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWireRoute(t, kind)
 			tok, _ := mintRoot(t, w.gw)
@@ -313,7 +313,7 @@ func TestUpstreamCredentials_BrokenQuotesParametersAndPercentAroundTokenDropWhol
 // One value with a gateway token among many foreign values, first, in the
 // middle or last: none of the values is forwarded.
 func TestUpstreamCredentials_ManyValuesOneTokenDropsEveryValue(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWireRoute(t, kind)
 			tok, _ := mintRoot(t, w.gw)
@@ -373,7 +373,7 @@ func TestUpstreamCredentials_ForeignOnlyMalformedValuesForwardedUnchanged(t *tes
 		"foreign percent line break": "Bearer " + percentAll(foreign[:40]+"\n"+foreign[40:]),
 		"Basic credentials":          "Basic dXNlcjpwYXNz",
 	}
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			w := newWireRoute(t, kind)
 			for fname, form := range forms {

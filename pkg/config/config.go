@@ -389,6 +389,10 @@ type ServerConfig struct {
 	TenantIsolationEnabled  bool `yaml:"tenantIsolationEnabled"`  // Enable tenant context extraction + quota enforcement
 	TenantIsolationRequired bool `yaml:"tenantIsolationRequired"` // Reject requests without valid tenant context (403)
 	TenantQuotasEnabled     bool `yaml:"tenantQuotasEnabled"`     // Enforce per-tenant quotas
+
+	// DemoRouteNames returns the built-in mock body for the documented demo
+	// route names instead of forwarding. Default false.
+	DemoRouteNames bool `yaml:"demoRouteNames"`
 }
 
 // AdminConfig contains admin API settings
