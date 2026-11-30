@@ -1502,10 +1502,12 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 	}
 	if d, ok := gateDetailFrom(ctx); ok && decision.Decision == "allowed" {
 		// What a call gate recorded about an admitted call (a window total,
-		// an approval id). Refusals carry their own detail.
+		// an approval id, every limit the call counted against). Refusals
+		// carry their own detail, and never this list.
 		decision.ControlWindow, decision.ControlLimit = d.Window, d.Limit
 		decision.ControlWindowTotal, decision.ApprovalID = d.WindowTotal, d.ApprovalID
 		decision.ControlShared, decision.ControlSymbol = d.Shared, d.Symbol
+		decision.ControlLimits = d.Limits
 	}
 	decision.RouteOrTool = "mcp:tools/call:" + toolName
 	decision.JSONRPCID = string(req.ID)

@@ -93,10 +93,28 @@ type GateReceiptDetail struct {
 	Shared    bool
 	Symbol    string
 	Remaining string
+
+	// Limits is every limit the call counted against, in the order checked.
+	// Set on an allowed call only. A refusal does not carry it. Each entry
+	// is text the gate chose; none is a budget id or name, an argument
+	// value, this call's amount, or the room left.
+	Limits []GateLimitReceipt
+}
+
+// GateLimitReceipt is one limit a call counted against.
+type GateLimitReceipt struct {
+	Window      string `json:"window,omitempty"`       // "day" or "week"
+	Limit       string `json:"limit,omitempty"`        // the owner's maximum, as written
+	WindowTotal string `json:"window_total,omitempty"` // that limit's total after this call
+	Shared      bool   `json:"shared,omitempty"`       // true only for a shared-budget limit
 }
 
 // IsZero reports whether the detail adds nothing.
-func (d GateReceiptDetail) IsZero() bool { return d == GateReceiptDetail{} }
+func (d GateReceiptDetail) IsZero() bool {
+	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
+		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
+		len(d.Limits) == 0
+}
 
 // GateOutcome says how an admitted call ended.
 //
@@ -329,6 +347,10 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		}
 		return y
 	}
+	limits := a.Limits
+	if len(limits) == 0 {
+		limits = b.Limits
+	}
 	return GateReceiptDetail{
 		DenialCode:    pick(a.DenialCode, b.DenialCode),
 		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
@@ -339,6 +361,7 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		Shared:        a.Shared || b.Shared,
 		Symbol:        pick(a.Symbol, b.Symbol),
 		Remaining:     pick(a.Remaining, b.Remaining),
+		Limits:        limits,
 	}
 }
 

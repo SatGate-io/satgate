@@ -127,6 +127,49 @@ class OrderControlReceipts(unittest.TestCase):
                                               now=NOW, allow_mock=True)
                 self.assertFalse(result["valid"], result)
 
+    def test_spend_limits_on_an_allowed_receipt_verifies(self):
+        r = self.f.receipt("allowed", "budget_authorized")
+        r.update(spend_window="day", spend_limit="300", spend_window_total="12.01",
+                 spend_shared=True, spend_limits=[
+                     {"window": "day", "limit": "300", "window_total": "12.01"},
+                     {"window": "day", "limit": "200", "window_total": "42", "shared": True},
+                 ])
+        pack = self.f.pack(r)
+        for surface, verifier in limit_verifiers().items():
+            with self.subTest(surface=surface):
+                result = verifier.verify_pack(copy.deepcopy(pack), jwks=self.f.jwks,
+                                              require_trusted_issuer=True, now=NOW, allow_mock=True)
+                self.assertTrue(result["valid"], result)
+                self.assertTrue(result["trusted_issuer_valid"], result)
+
+    def test_a_changed_spend_limits_window_total_fails_the_signature_check(self):
+        r = self.f.receipt("allowed", "budget_authorized")
+        r.update(spend_window="day", spend_limit="300", spend_window_total="12.01",
+                 spend_limits=[{"window": "day", "limit": "300", "window_total": "12.01"}])
+        pack = self.f.pack(r)
+        tampered = copy.deepcopy(pack)
+        tampered["receipts"][0]["spend_limits"][0]["window_total"] = "99"
+        for surface, verifier in limit_verifiers().items():
+            with self.subTest(surface=surface):
+                result = verifier.verify_pack(copy.deepcopy(tampered), jwks=self.f.jwks,
+                                              require_trusted_issuer=True, now=NOW, allow_mock=True)
+                self.assertFalse(result["valid"], result)
+
+
+def limit_verifiers():
+    """The demo copy and the released receipt-bundle-v2 checker, as shipped."""
+    import importlib.util
+    out = {}
+    for surface, path in (
+        ("demo", ROOT / "demo" / "verify_evidence_pack.py"),
+        ("receipt-bundle-v2", ROOT / "tools" / "checker-bundles" / "receipt-bundle-v2" / "verify_evidence_pack.py"),
+    ):
+        spec = importlib.util.spec_from_file_location("verify_" + surface.replace("-", "_"), path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        out[surface] = module
+    return out
+
 
 if __name__ == "__main__":
     unittest.main()
