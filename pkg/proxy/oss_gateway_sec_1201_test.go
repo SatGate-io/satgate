@@ -63,10 +63,15 @@ func TestL402ProofNotConsumedBeforeUpstreamWrite(t *testing.T) {
 	cfg := newTwoTierL402Config(refusedDialURL(t))
 	cfg.Routes = cfg.Routes[:1]
 	gw := newTestGateway(t, cfg)
+	store := newCountingReplayStore()
+	gw.l402Seen = store
 	paid := payL402At(t, gw, "/cheap/x")
 
 	if code := useL402(t, gw, "/cheap/x", paid.authorization()); code != http.StatusBadGateway {
 		t.Fatalf("dial refused: want 502, got %d", code)
+	}
+	if store.Calls() != 0 {
+		t.Fatalf("proof was consumed before the upstream write (%d Consume calls)", store.Calls())
 	}
 	if code := useL402(t, gw, "/cheap/x", paid.authorization()); code != http.StatusBadGateway {
 		t.Fatalf("same proof after a refused dial: want 502 (reached the upstream again), got %d", code)
