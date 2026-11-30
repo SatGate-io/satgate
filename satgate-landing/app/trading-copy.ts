@@ -20,6 +20,6 @@ export const tradingCopy = {
   T8: "Robinhood's side, as of November 13, 2026.",
   T9: {
     text: 'Powered by the SatGate economic firewall.',
-    href: '/platform',
+    href: '/',
   },
 } as const;

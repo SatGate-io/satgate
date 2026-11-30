@@ -4,13 +4,12 @@ import React, { useState } from 'react';
 import {
   ArrowRight, CheckCircle, Clock, Eye, MessageSquare, Headphones,
   Server, Calendar, BarChart3, Shield, ChevronDown, ChevronUp,
-  Zap, Users, Code, Menu, X, Send, Building2, UserCheck
+  Zap, Users, Code, Send, Building2, UserCheck
 } from 'lucide-react';
 import Link from 'next/link';
 import Image from 'next/image';
 
 export default function DesignPartnersPage() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -129,57 +128,8 @@ export default function DesignPartnersPage() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
 
-      {/* Navigation */}
-      <nav className="border-b border-gray-800 backdrop-blur-md fixed w-full z-50 bg-black/50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 shrink-0">
-            <Image src="/logo_white_transparent.png" alt="SatGate" width={32} height={32} className="w-7 h-7 sm:w-8 sm:h-8" />
-            <span className="text-lg sm:text-xl font-bold text-white whitespace-nowrap">SatGate<sup className="text-xs font-normal">™</sup></span>
-          </Link>
-
-          <div className="hidden md:flex gap-6 text-sm font-medium text-gray-400">
-            <Link href="/protect" className="hover:text-white transition">Control Demo</Link>
-            <Link href="/policy-to-proof" className="hover:text-white transition">Rules and Receipts</Link>
-            <Link href="/govern" className="hover:text-white transition">Enterprise</Link>
-            <Link href="/pricing" className="hover:text-white transition">Pricing</Link>
-            <a href="https://cloud.satgate.io/docs" target="_blank" rel="noopener noreferrer" className="hover:text-white transition">Docs</a>
-            <a href="https://cloud.satgate.io/cloud/login" target="_blank" rel="noopener noreferrer" className="hover:text-white transition">Cloud</a>
-          </div>
-
-          <button
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            className="flex md:hidden items-center justify-center w-10 h-10 rounded-lg bg-gray-800/50 hover:bg-gray-700/50 text-gray-400 hover:text-white transition"
-            aria-label="Toggle menu"
-            aria-expanded={mobileMenuOpen}
-          >
-            {mobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
-
-        <div className={`md:hidden overflow-hidden transition-all duration-300 ease-in-out ${mobileMenuOpen ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'}`}>
-          <div className="bg-black/95 backdrop-blur-xl border-t border-gray-800 px-4 py-4 space-y-1">
-            {[
-              { href: '/protect', label: 'Control Demo' },
-              { href: '/policy-to-proof', label: 'Rules and Receipts' },
-              { href: '/govern', label: 'Enterprise' },
-              { href: '/pricing', label: 'Pricing' },
-            ].map(item => (
-              <Link key={item.href} href={item.href} onClick={() => setMobileMenuOpen(false)} className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg">
-                {item.label}
-              </Link>
-            ))}
-            <a href="https://github.com/SatGate-io/satgate" target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)} className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg">
-              Docs
-            </a>
-            <a href="https://cloud.satgate.io/cloud/login" target="_blank" rel="noopener noreferrer" onClick={() => setMobileMenuOpen(false)} className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg">
-              Cloud
-            </a>
-          </div>
-        </div>
-      </nav>
-
       {/* Hero Section */}
-      <header className="pt-32 pb-20 px-6">
+      <header className="pt-16 pb-20 px-6">
         <div className="max-w-4xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-900/30 border border-cyan-500/30 text-cyan-300 text-xs font-mono mb-6">
             <Users size={12} /> Small cohort, one workload each
