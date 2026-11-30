@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"net"
@@ -507,8 +508,11 @@ func (t *upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return t.base.RoundTrip(out)
 }
 
-// roundTripAfterL402Dial dials, records the payment hash, then writes the
-// request. A dial error returns before the hash is recorded.
+// roundTripAfterL402Dial obtains a usable connection, records the payment
+// hash, then writes the request. HTTP claims after TCP connect. HTTPS claims
+// only after the TLS handshake and certificate verification succeed, so a
+// failed handshake leaves the proof unspent. A dial error returns before the
+// hash is recorded. The claim is not rolled back once a request byte is written.
 func (t *upstreamTransport) roundTripAfterL402Dial(req *http.Request, pending l402Pending) (*http.Response, error) {
 	base, ok := t.base.(*http.Transport)
 	if !ok || base == nil {
@@ -522,19 +526,62 @@ func (t *upstreamTransport) roundTripAfterL402Dial(req *http.Request, pending l4
 	}
 	var once sync.Once
 	var consumeErr error
+	claim := func(ctx context.Context) error {
+		once.Do(func() {
+			consumeErr = t.g.consumeL402Proof(ctx, pending.route.Name, pending.hash)
+		})
+		return consumeErr
+	}
+	// HTTP uses DialContext. Claim after TCP connect, before the write.
 	cloned.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := dial(ctx, network, addr)
 		if err != nil {
 			return nil, err
 		}
-		once.Do(func() {
-			consumeErr = t.g.consumeL402Proof(ctx, pending.route.Name, pending.hash)
-		})
-		if consumeErr != nil {
+		if err := claim(ctx); err != nil {
 			conn.Close()
-			return nil, consumeErr
+			return nil, err
 		}
 		return conn, nil
+	}
+	// HTTPS uses DialTLSContext instead of DialContext. The returned conn is
+	// already past the handshake, which is before the transport writes.
+	tlsCfg := cloned.TLSClientConfig
+	handshakeTimeout := cloned.TLSHandshakeTimeout
+	cloned.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		raw, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		cfg := tlsCfg
+		if cfg == nil {
+			cfg = &tls.Config{}
+		} else {
+			cfg = cfg.Clone()
+		}
+		if cfg.ServerName == "" {
+			host, _, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				host = addr
+			}
+			cfg.ServerName = host
+		}
+		tlsConn := tls.Client(raw, cfg)
+		hsCtx := ctx
+		if handshakeTimeout > 0 {
+			var cancel context.CancelFunc
+			hsCtx, cancel = context.WithTimeout(ctx, handshakeTimeout)
+			defer cancel()
+		}
+		if err := tlsConn.HandshakeContext(hsCtx); err != nil {
+			raw.Close()
+			return nil, err
+		}
+		if err := claim(ctx); err != nil {
+			tlsConn.Close()
+			return nil, err
+		}
+		return tlsConn, nil
 	}
 	return cloned.RoundTrip(req)
 }

@@ -475,8 +475,8 @@ func (g *Gateway) handleL402(w http.ResponseWriter, r *http.Request, route *conf
 }
 
 // verifyL402Token checks an L402 payment proof for the request being served.
-// It does not consume the payment hash. Consumption happens after the
-// upstream connection is obtained and before the request bytes are written.
+// It does not consume the payment hash. Consumption happens after a usable
+// upstream connection is obtained, or before a local demo body is written.
 //
 // The proof is accepted only when the macaroon was issued by this gateway as
 // an L402 challenge, the served route's name is unique among the configured
@@ -593,8 +593,10 @@ func l402PendingFrom(ctx context.Context) (l402Pending, bool) {
 	return p, ok && p.hash != ""
 }
 
-// consumeL402Proof records the payment hash after the upstream connection is
-// obtained and before the request bytes are written.
+// consumeL402Proof records the payment hash once the gateway is about to
+// deliver the paid response: after a usable upstream connection exists, or
+// before a local demo body is written. It is not called on a failed dial or
+// a failed TLS handshake.
 func (g *Gateway) consumeL402Proof(ctx context.Context, routeName, paymentHash string) error {
 	storeCtx, cancel := context.WithTimeout(ctx, l402ReplayStoreTimeout)
 	defer cancel()
@@ -886,8 +888,27 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, route *co
 		}
 	}
 
-	// Check for demo routes - return mock data instead of proxying
+	// Check for demo routes - return mock data instead of proxying.
+	// A paid proof is claimed here, before the local body is written.
 	if demoResponse := g.getDemoResponse(route); demoResponse != nil {
+		if pending, ok := l402PendingFrom(r.Context()); ok {
+			name := route.Name
+			if pending.route != nil {
+				name = pending.route.Name
+			}
+			if err := g.consumeL402Proof(r.Context(), name, pending.hash); err != nil {
+				if errors.Is(err, errL402ReplayStoreUnavailable) {
+					http.Error(w, "Payment verification unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				challenge := route
+				if pending.route != nil {
+					challenge = pending.route
+				}
+				g.issueL402Challenge(w, r, challenge)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(demoResponse)
