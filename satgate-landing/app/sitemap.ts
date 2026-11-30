@@ -62,7 +62,7 @@ const staticRoutes: SitemapEntry[] = [
 const blogRoutes: SitemapEntry[] = [
   { path: '/blog/zero-trust-in-the-model', lastModified: '2026-10-16', changeFrequency: 'monthly', priority: 0.85 },
   { path: '/blog/always-on-agents-economic-authority', lastModified: '2026-06-04', changeFrequency: 'monthly', priority: 0.85 },
-  { path: '/blog/ai-spend-governance', lastModified: '2026-05-22', changeFrequency: 'monthly', priority: 0.8 },
+  { path: '/blog/ai-spend-governance', lastModified: '2026-11-30', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/blog/why-routing-isnt-governance', lastModified: '2026-05-04', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/blog/beyond-connection-economic-governance-mcp', lastModified: '2026-05-04', changeFrequency: 'monthly', priority: 0.6 },
   { path: '/blog/how-we-built-budget-enforcement-mcp', lastModified: '2026-05-04', changeFrequency: 'monthly', priority: 0.6 },
