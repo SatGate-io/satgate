@@ -29,29 +29,42 @@ func TestCheckUsageLimitStoreErrorRefuses(t *testing.T) {
 	}
 }
 
-// TestMemoryCounterHonorsTTL starts a new window after the stored expiry,
-// and does not extend that expiry on a later increment.
+// TestMemoryCounterHonorsTTL opens a short window on the first increment,
+// counts a second hit inside that window, and starts again once the first
+// TTL has passed. The later increment asks for a longer TTL and must not
+// extend the window. Only IncrementCounter is used.
 func TestMemoryCounterHonorsTTL(t *testing.T) {
 	s := NewMemoryStore()
 	ctx := context.Background()
-	n, err := s.IncrementCounter(ctx, "k", time.Hour)
+	const ttl = 80 * time.Millisecond
+
+	n, err := s.IncrementCounter(ctx, "k", ttl)
 	if err != nil || n != 1 {
 		t.Fatalf("first increment %d err %v", n, err)
 	}
-	exp, ok := s.counterExpiry["k"]
-	if !ok || exp.IsZero() {
-		t.Fatal("first increment did not store an expiry")
+	// The window is stamped inside IncrementCounter, no later than now.
+	windowEnd := time.Now().Add(ttl)
+
+	n, err = s.IncrementCounter(ctx, "k", time.Second)
+	if err != nil || n != 2 {
+		t.Fatalf("second increment %d err %v, want 2", n, err)
 	}
-	s.counterExpiry["k"] = time.Now().Add(-time.Second)
-	n, err = s.IncrementCounter(ctx, "k", time.Hour)
+
+	// Poll until just past the first window. Do not sleep out the bound.
+	giveUp := time.Now().Add(2 * time.Second)
+	for !time.Now().After(windowEnd) {
+		if !time.Now().Before(giveUp) {
+			t.Fatal("timed out waiting for the first increment's TTL")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	n, err = s.IncrementCounter(ctx, "k", ttl)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
 		t.Fatalf("count %d, want 1", n)
-	}
-	if !s.counterExpiry["k"].After(time.Now()) {
-		t.Fatal("new window did not store a future expiry")
 	}
 }
 
