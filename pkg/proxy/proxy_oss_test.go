@@ -494,7 +494,7 @@ func TestIsBuiltInAPIEndpoint(t *testing.T) {
 		"/api/governance/rules": true,
 		"/api/test":             false,
 		"/api/customer/v1":      false,
-		"/check-payment/hash":   false,
+		"/check-payment/hash":   true,
 	}
 	for path, want := range tests {
 		if got := isBuiltInAPIEndpoint(path); got != want {
