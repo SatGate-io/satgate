@@ -142,6 +142,25 @@ class OrderControlReceipts(unittest.TestCase):
                 self.assertTrue(result["valid"], result)
                 self.assertTrue(result["trusted_issuer_valid"], result)
 
+    def test_sealed_order_and_cap_units_are_covered_by_the_signature(self):
+        receipt = shared_allowed(self.f.receipt("allowed", "budget_authorized"))
+        receipt.update(spend_unit="USD", spend_counts="dollar_amount",
+                       spend_limits=[dict(window="day", limit="200", window_total="150",
+                                          shared=True, unit="USD", counts="dollar_amount")],
+                       order_commitment=dict(profile="satgate.order_commitment.v1", algorithm="sha256",
+                                             digest="sha256:" + "A" * 43))
+        pack = self.f.pack(receipt)
+        altered = copy.deepcopy(pack)
+        altered["receipts"][0]["order_commitment"]["digest"] = "sha256:" + "B" + "A" * 42
+        for surface, verifier in {**paid.VERIFIERS, **limit_verifiers()}.items():
+            with self.subTest(surface=surface):
+                self.assertTrue(verifier.verify_pack(copy.deepcopy(pack), jwks=self.f.jwks,
+                                                     require_trusted_issuer=True, now=NOW,
+                                                     allow_mock=True)["valid"])
+                self.assertFalse(verifier.verify_pack(copy.deepcopy(altered), jwks=self.f.jwks,
+                                                      require_trusted_issuer=True, now=NOW,
+                                                      allow_mock=True)["valid"])
+
     def test_a_changed_spend_limits_window_total_fails_the_signature_check(self):
         r = self.f.receipt("allowed", "budget_authorized")
         r.update(spend_window="day", spend_limit="300", spend_window_total="12.01",
