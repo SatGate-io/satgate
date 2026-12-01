@@ -206,7 +206,7 @@ func TestFreeDemoRouteServesWithoutProof(t *testing.T) {
 
 func demoPaidConfig(upstreamURL string) *config.Config {
 	return &config.Config{
-		Server: config.ServerConfig{Listen: ":8080"},
+		Server: config.ServerConfig{Listen: ":8080", DemoRouteNames: true},
 		Admin:  config.AdminConfig{Token: "admin-secret"},
 		Upstreams: map[string]config.Upstream{
 			"backend": {URL: upstreamURL},

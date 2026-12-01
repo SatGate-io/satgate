@@ -236,7 +236,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Rate limit built-in admin/API endpoints without throttling customer
 	// upstream routes that happen to live under /api/.
 	if isBuiltInAPIEndpoint(r.URL.Path) {
-		clientIP := extractIP(r)
+		clientIP := extractIP(r, g.config.Admin.TrustedProxyCIDRs)
 		if !g.adminLimiter.allow(clientIP) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "60")
@@ -358,10 +358,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "capability":
 		g.metrics.TotalCapability.Add(1)
 		g.handleCapability(wrapped, r, route)
-
-	case "chargeback":
-		// chargeback (observe/audit/policy_to_proof) supported in refactor for schema validation
-		g.handlePublic(wrapped, r, route)
 
 	case "deny":
 		http.Error(wrapped, "denied", http.StatusForbidden)
@@ -954,8 +950,12 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, route *co
 	proxy.ServeHTTP(w, out)
 }
 
-// getDemoResponse returns mock demo data for L402 demo routes
+// getDemoResponse returns mock demo data for L402 demo routes when the
+// server flag is set. The zero value forwards those route names.
 func (g *Gateway) getDemoResponse(route *config.Route) map[string]interface{} {
+	if g.config == nil || !g.config.Server.DemoRouteNames {
+		return nil
+	}
 	switch route.Name {
 	case "api-micro":
 		return map[string]interface{}{
@@ -1277,6 +1277,13 @@ func (g *Gateway) handleCapabilityMint(w http.ResponseWriter, r *http.Request) {
 
 // handleCapabilityValidate handles POST /api/capability/validate - Validate a capability token.
 func (g *Gateway) handleCapabilityValidate(w http.ResponseWriter, r *http.Request) {
+	if !g.validAdminToken(r.Header.Get("X-Admin-Token")) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or missing X-Admin-Token"})
+		return
+	}
+
 	var req struct {
 		Token string `json:"token"`
 	}
@@ -1294,7 +1301,7 @@ func (g *Gateway) handleCapabilityValidate(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"valid": false,
-			"error": err.Error(),
+			"error": "invalid token",
 		})
 		return
 	}
@@ -1674,7 +1681,13 @@ func (g *Gateway) handleGovernanceGraph(w http.ResponseWriter, r *http.Request) 
 
 // handleGovernanceReset handles POST /api/governance/reset - Resets dashboard data.
 func (g *Gateway) handleGovernanceReset(w http.ResponseWriter, r *http.Request) {
-	// ... existing reset logic ...
+	if !g.validAdminToken(r.Header.Get("X-Admin-Token")) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or missing X-Admin-Token"})
+		return
+	}
+	// Reset is not implemented. A caller with the admin token still gets 200.
 	w.WriteHeader(http.StatusOK)
 }
 
