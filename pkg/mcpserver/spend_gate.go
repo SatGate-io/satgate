@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math/big"
@@ -197,7 +198,14 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 	if err != nil {
 		return nil, fmt.Errorf("token controls: %w", err)
 	}
+	own := call.Tool
+	if call.Origin.Listed && call.Origin.Renamed && call.Origin.Original != "" {
+		own = call.Origin.Original
+	}
 	if len(all) == 0 {
+		if report == nil {
+			return orderDetail(call, own), nil
+		}
 		return nil, nil
 	}
 	// The token carries a limit, so the name this gate matches must be the
@@ -218,10 +226,6 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 	// says which tool a name stands for (call.Origin); the name is never cut
 	// apart to find out. When the table cannot say, an agent with a shared
 	// budget places nothing: the name as sent could be any order tool.
-	own := call.Tool
-	if call.Origin.Listed && call.Origin.Renamed && call.Origin.Original != "" {
-		own = call.Origin.Original
-	}
 	if call.Origin.Err != nil && !IsGatewayToolName(call.Tool) {
 		if groups := SharedBudgetGroups(all); len(groups) > 0 {
 			return &GateAdmission{Refusal: spendRefusalFor(groups[0].Limits[0], "", MsgSharedBudgetCheckFailed, nil)}, nil
@@ -285,6 +289,9 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		if groups := SharedBudgetGroups(all); len(groups) > 0 && g.budgetGoverns(own) {
 			return &GateAdmission{Refusal: spendRefusalFor(groups[0].Limits[0], "", MsgSharedBudgetNotCovered, nil)}, nil
 		}
+		if report == nil {
+			return orderDetail(call, own), nil
+		}
 		return nil, nil
 	}
 	if g == nil || g.store == nil {
@@ -330,6 +337,13 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		why     argrules.OrderCostWhy
 		closing bool // an event contract order that can only close a position
 	}
+	var args map[string]json.RawMessage
+	var argsWhy string
+	readArgs := func() {
+		if argsWhy == "" {
+			args, argsWhy = argrules.OrderCallArguments(call.Params, call.Tool)
+		}
+	}
 	costs := map[string]costResult{}
 	valueOf := func(l toolcontrols.SpendLimit) costResult {
 		name := ownName(l)
@@ -344,7 +358,12 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, l.Schema)
 			r = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why, closing: ev.Closing}
 		} else {
-			r.cost, r.why = argrules.OrderMaxCostOfCall(call.Params, call.Tool, name)
+			readArgs()
+			if argsWhy == argrules.NumericFieldOK {
+				r.cost, r.why = argrules.OrderMaxCost(name, args)
+			} else {
+				r.why = argrules.WhyUnreadable
+			}
 		}
 		costs[name] = r
 		return r
@@ -490,6 +509,9 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		}
 	}
 	if len(taken) == 0 {
+		if report == nil {
+			return orderDetail(call, own), nil
+		}
 		return nil, nil // every limit was for another symbol
 	}
 
@@ -498,8 +520,16 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		ArgumentField: first.limit.Field,
 		Window:        string(first.limit.Window),
 		Limit:         first.limit.Max,
+		SpendUnit:     toolcontrols.SpendFieldUnit(first.limit.Field),
+		SpendCounts:   first.limit.Field,
 		WindowTotal:   formatUnits(first.total),
 		Symbol:        symbol,
+	}
+	if argrules.IsOrderTool(own) {
+		readArgs()
+		if argsWhy == argrules.NumericFieldOK {
+			detail.checkedOrder = checkedOrder(call, own, args)
+		}
 	}
 	detail.Limits = make([]GateLimitReceipt, len(taken))
 	for i, h := range taken {
@@ -507,6 +537,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			detail.Shared = true
 		}
 		detail.Limits[i] = GateLimitReceipt{
+			Unit:        toolcontrols.SpendFieldUnit(h.limit.Field),
+			Counts:      h.limit.Field,
 			Window:      string(h.limit.Window),
 			Limit:       h.limit.Max,
 			WindowTotal: formatUnits(h.total),
@@ -701,6 +733,8 @@ func spendRefusalFor(l toolcontrols.SpendLimit, symbol, message string, remainin
 			ArgumentField: l.Field,
 			Window:        string(l.Window),
 			Limit:         l.Max,
+			SpendUnit:     toolcontrols.SpendFieldUnit(l.Field),
+			SpendCounts:   l.Field,
 		},
 	}
 	if l.Budget != "" {

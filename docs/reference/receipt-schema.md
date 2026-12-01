@@ -230,7 +230,18 @@ An allowed receipt that already carries `spend_window`, `spend_limit` and `spend
 
 | field | meaning |
 | --- | --- |
-| `spend_limits` | 1 to 8 objects. Each has `window` (`day` or `week`), `limit` (the owner's maximum, a plain decimal) and `window_total` (that limit's total after the call, a plain decimal). `shared` is present and `true` only for a shared-budget limit. No budget id or name, no argument value, no amount of this call, and no remaining room. |
+| `spend_limits` | 1 to 8 objects. Each has `window` (`day` or `week`), `limit` (the owner's maximum, a plain decimal), `window_total` (that limit's total after the call, a plain decimal) and `counts` (the configured argument field, for example `dollar_amount`). `unit` is `USD` for dollar limits and is omitted if the unit is unknown. `shared` is present and `true` only for a shared-budget limit. The list does not contain budget IDs, budget names or remaining room. |
+| `spend_unit`, `spend_counts` | The same unit and field for the single cap, written only with `spend_limit`; an unknown unit is omitted. |
+
+### Sealed Robinhood order fields
+
+An allowed placement covered by receipt binding can carry a signed v1 `order_commitment` containing only `profile` (`satgate.order_commitment.v1`), `algorithm` (`sha256`), and `digest` (`sha256:` followed by unpadded base64url). It seals the order fields only. The existing cap lines are unchanged: they can reveal a symbol or, for the first order in a window, its amount.
+
+The owner-only `GET /cloud/receipt-bindings/export` returns the private `order_openings` map keyed by v1 `receipt_id`, alongside `receipt_links` and the existing `binding_bundle` (pass just that unchanged v2 bundle to a released bundle checker). Exports without supplemental records keep the original bundle format. To open the commitment, RFC 8785-canonicalize the complete exported object and compare its SHA-256 digest to the signed commitment. It has `profile`, `opening` (32 random bytes, unpadded base64url), `tool` (the name as called), `account` (from that order surface), `symbol`, `side`, `type`, `dollar_amount`, `quantity`, `limit_price`, and `stop_price`. A missing argument is represented by `null`.
+
+Compare with the broker order using the original JSON value tokens, not numbers parsed through floating point or values from a reserialized order. Number tokens are `{"number":"<exact token>"}` (including the original sign, decimal point and exponent); other present non-string tokens, including explicit `null`, are `{"json":"<exact token>"}`. JSON strings remain strings. If a string token contains an escape, `string_spellings` also records its original JSON token under the corresponding field name. To check a string, compare its decoded value and, when present, its original spelling. Use the complete opening, including `string_spellings` if present, when computing the digest.
+
+A private link has `schema_version` `satgate.receipt_link.v1` and `record_type` `receipt_link`. It names both records via `v1_receipt_id`, `v1_receipt_hash`, `decision_receipt_id`, and `decision_receipt_hash`. Its other fields are `receipt_id`, `receipt_hash`, `issuer`, `issuer_kid`, `issued_at`, `canonicalization` (`jcs-rfc8785`), `hash_algorithm` (`sha256`), `signature_algorithm` (`ed25519`), and `signature`. Canonicalize the link without `receipt_hash` and `signature`, compare `receipt_hash` to `sha256:` plus the unpadded base64url SHA-256 of those bytes, and verify the `ed25519:` signature over those bytes using the trusted issuer key selected by `issuer_kid`. Compare both IDs and hashes to the corresponding independently verified receipts. The v2 decision and observation formats have not changed.
 
 ## Verification sequence
 

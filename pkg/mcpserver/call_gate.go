@@ -86,6 +86,8 @@ type GateReceiptDetail struct {
 	ArgumentField string // the rule field concerned
 	Window        string // "day" or "week"
 	Limit         string // the owner's maximum, as written
+	SpendUnit     string // known unit of Limit
+	SpendCounts   string // policy field counted by Limit
 	WindowTotal   string // total in the window after this call (allowed only)
 	ApprovalID    string // the approval concerned
 
@@ -101,11 +103,14 @@ type GateReceiptDetail struct {
 	// Set on an allowed call only. A refusal does not carry it. Each entry
 	// is text the gate chose; none is a budget id or name, an argument
 	// value, this call's amount, or the room left.
-	Limits []GateLimitReceipt
+	Limits       []GateLimitReceipt
+	checkedOrder *CheckedOrder // in memory only
 }
 
 // GateLimitReceipt is one limit a call counted against.
 type GateLimitReceipt struct {
+	Unit        string `json:"unit,omitempty"`
+	Counts      string `json:"counts,omitempty"`
 	Window      string `json:"window,omitempty"`       // "day" or "week"
 	Limit       string `json:"limit,omitempty"`        // the owner's maximum, as written
 	WindowTotal string `json:"window_total,omitempty"` // that limit's total after this call
@@ -116,7 +121,7 @@ type GateLimitReceipt struct {
 func (d GateReceiptDetail) IsZero() bool {
 	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
 		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
-		len(d.Limits) == 0
+		len(d.Limits) == 0 && d.checkedOrder == nil
 }
 
 // GateOutcome says how an admitted call ended.
@@ -357,17 +362,28 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 	if len(limits) == 0 {
 		limits = b.Limits
 	}
+	order := a.checkedOrder
+	if order == nil {
+		order = b.checkedOrder
+	}
+	unit, counts := a.SpendUnit, a.SpendCounts
+	if a.Limit == "" {
+		unit, counts = b.SpendUnit, b.SpendCounts
+	}
 	return GateReceiptDetail{
 		DenialCode:    pick(a.DenialCode, b.DenialCode),
 		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
 		Window:        pick(a.Window, b.Window),
 		Limit:         pick(a.Limit, b.Limit),
+		SpendUnit:     unit,
+		SpendCounts:   counts,
 		WindowTotal:   pick(a.WindowTotal, b.WindowTotal),
 		ApprovalID:    pick(a.ApprovalID, b.ApprovalID),
 		Shared:        a.Shared || b.Shared,
 		Symbol:        pick(a.Symbol, b.Symbol),
 		Remaining:     pick(a.Remaining, b.Remaining),
 		Limits:        limits,
+		checkedOrder:  order,
 	}
 }
 
