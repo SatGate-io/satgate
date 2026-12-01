@@ -76,6 +76,9 @@ func (g gateDenialRecorder) RecordSignedDenial(ctx context.Context, in denial.Si
 		ControlShared:      g.detail.Shared,
 		ControlSymbol:      g.detail.Symbol,
 	}
+	if decision.ControlLimit != "" {
+		decision.ControlSpendUnit, decision.ControlSpendCounts = g.detail.SpendUnit, g.detail.SpendCounts
+	}
 	evidence, err := g.proxy.recordMCPDecision(ctx, g.req, g.tokenInfo, in.Target, decision)
 	if err != nil {
 		return nil, err
