@@ -230,7 +230,8 @@ An allowed receipt that already carries `spend_window`, `spend_limit` and `spend
 
 | field | meaning |
 | --- | --- |
-| `spend_limits` | 1 to 8 objects. Each has `window` (`day` or `week`), `limit` (the owner's maximum, a plain decimal) and `window_total` (that limit's total after the call, a plain decimal). `shared` is present and `true` only for a shared-budget limit. No budget id or name, no argument value, no amount of this call, and no remaining room. |
+| `spend_limits` | 1 to 8 objects. Each has `window` (`day` or `week`), `limit` (the owner's maximum, a plain decimal), `window_total` (that limit's total after the call, a plain decimal) and `counts` (the configured argument field, for example `dollar_amount`). `unit` is `USD` for dollar limits and is omitted if the unit is unknown. `shared` is present and `true` only for a shared-budget limit. No budget id or name, no argument value, no amount of this call, and no remaining room. |
+| `spend_unit`, `spend_counts` | On an allowed receipt, the same unit and field for the single cap, written only with `spend_limit`; an unknown unit is omitted. |
 
 ## Verification sequence
 
