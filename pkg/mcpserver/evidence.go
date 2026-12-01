@@ -75,6 +75,15 @@ type MCPDecision struct {
 	ControlShared bool   `json:"control_shared,omitempty"`
 	ControlSymbol string `json:"control_symbol,omitempty"`
 
+	// ControlLimits is every spending limit an allowed call counted against,
+	// in the order checked: the window, the owner's maximum, that limit's
+	// total after the call, and whether that limit is a shared budget.
+	// Recorders sign the list into the allowed receipt. A refusal never
+	// carries it. Like the fields above, none is a budget id or name, and
+	// none is an argument value. The list does not carry this call's amount
+	// or the room left.
+	ControlLimits []GateLimitReceipt `json:"control_limits,omitempty"`
+
 	// RateLimitPhase, RateLimitWindowStart, RateLimitWindowSeconds and
 	// RateLimitRefusedCalls are set only on a window receipt (see
 	// WindowRecorder): the one receipt that opens, or the one that

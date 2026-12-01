@@ -226,6 +226,12 @@ record cannot negotiate support or authorize downloading/executing a checker.
 
 `tools/verify_receipt_record.py` checks a downloaded record: one Evidence Pack per line, then a signed complete manifest or cut-off terminal. It runs the per-pack check on every line, checks the terminal's signature and closed field set (unknown fields fail), that the count and the receipt hashes in order match (so nothing was dropped, added, changed or moved), that every receipt is in the terminal's time range, in order, not repeated, from the same issuer, and belongs to the one agent key the terminal names, and that the refusal windows and counts by reason match. Each receipt and the terminal select their own signing key by `issuer_kid`; with `--require-trusted-issuer`, all keys must be in the issuer JWKS supplied by `--jwks-file` or `--jwks-url`. Embedded-key mode, including mixed keys, proves self-consistency only and says so in output. A record line holds exactly one receipt. In a complete record, an overdue window closer makes the record invalid; a closer not yet due, or a window running past the range, is pending or boundary. A signed `satgate.receipt_record_truncated.v1` terminal is checked against its prefix, reports `status: truncated`, its reason and `verified_prefix`, and exits 4 with `valid` and `complete` false; an unclosed prefix window is `prefix_open`. Exit codes are 0 complete, 1 invalid record, 2 input/JWKS loading or usage error, 3 missing cryptography, 4 verified truncation. See `tools/VERIFIER-CONTRACT.md` for the field sets and limits of these claims.
 
+An allowed receipt that already carries `spend_window`, `spend_limit` and `spend_window_total` may also carry `spend_limits`: every spending limit the call counted against, in the order checked. A refusal does not carry it. The single fields are unchanged.
+
+| field | meaning |
+| --- | --- |
+| `spend_limits` | 1 to 8 objects. Each has `window` (`day` or `week`), `limit` (the owner's maximum, a plain decimal) and `window_total` (that limit's total after the call, a plain decimal). `shared` is present and `true` only for a shared-budget limit. No budget id or name, no argument value, no amount of this call, and no remaining room. |
+
 ## Verification sequence
 
 1. Parse the receipt as JSON.
