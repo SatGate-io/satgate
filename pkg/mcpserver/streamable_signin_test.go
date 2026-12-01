@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 // The in-process fixture can expire or revoke the exact bearer that opened a
@@ -139,16 +140,21 @@ func TestStreamableSignInAfterInitialize(t *testing.T) {
 			}
 			// DELETE does not resume an idle-expired id; POST still does.
 			idle := mustInitSessionHandler(t, h, bearer)
-			s.expireStreamableSession(idle)
-			status, hdr, body := call.send(t, h, idle, bearer)
 			if call.verb == http.MethodDelete {
-				if status != http.StatusNotFound || body != "session not found\n" {
-					t.Fatalf("valid DELETE with expired session: status %d, want the existing 404", status)
-				}
+				// Join the idle-close worker, including its log write, before leaving the fixture.
+				synctest.Test(t, func(t *testing.T) {
+					s.expireStreamableSession(idle)
+					status, _, body := call.send(t, h, idle, bearer)
+					if status != http.StatusNotFound || body != "session not found\n" {
+						t.Fatalf("valid DELETE with expired session: status %d, want the existing 404", status)
+					}
+				})
 			} else {
+				s.expireStreamableSession(idle)
+				status, hdr, body := call.send(t, h, idle, bearer)
 				assertStreamSignInResult(t, call, idle, status, hdr, body)
 			}
-			status, hdr, body = call.send(t, h, sid, bearer)
+			status, hdr, body := call.send(t, h, sid, bearer)
 			assertStreamSignInResult(t, call, sid, status, hdr, body)
 			if call.verb == http.MethodDelete {
 				if status, _, body := call.send(t, h, sid, bearer); status != http.StatusNotFound || body != "session not found\n" {
