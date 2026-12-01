@@ -498,6 +498,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		ArgumentField: first.limit.Field,
 		Window:        string(first.limit.Window),
 		Limit:         first.limit.Max,
+		SpendUnit:     toolcontrols.SpendFieldUnit(first.limit.Field),
+		SpendCounts:   first.limit.Field,
 		WindowTotal:   formatUnits(first.total),
 		Symbol:        symbol,
 	}
@@ -507,6 +509,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			detail.Shared = true
 		}
 		detail.Limits[i] = GateLimitReceipt{
+			Unit:        toolcontrols.SpendFieldUnit(h.limit.Field),
+			Counts:      h.limit.Field,
 			Window:      string(h.limit.Window),
 			Limit:       h.limit.Max,
 			WindowTotal: formatUnits(h.total),
@@ -701,6 +705,8 @@ func spendRefusalFor(l toolcontrols.SpendLimit, symbol, message string, remainin
 			ArgumentField: l.Field,
 			Window:        string(l.Window),
 			Limit:         l.Max,
+			SpendUnit:     toolcontrols.SpendFieldUnit(l.Field),
+			SpendCounts:   l.Field,
 		},
 	}
 	if l.Budget != "" {
