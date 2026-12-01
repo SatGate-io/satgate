@@ -256,7 +256,7 @@ func (s *SSEServer) handleStreamable(w http.ResponseWriter, r *http.Request) {
 func (s *SSEServer) handleStreamableDelete(w http.ResponseWriter, r *http.Request) {
 	sid := strings.TrimSpace(r.Header.Get(headerMCPSessionID))
 	token := s.authToken(r)
-	if sid == "" || s.oauthChallengeEnabled() {
+	if s.oauthChallengeEnabled() {
 		if _, denied := s.checkStreamSignIn(w, r, token); denied {
 			return
 		}
@@ -321,8 +321,9 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 
 	sid := strings.TrimSpace(r.Header.Get(headerMCPSessionID))
 	authToken := s.authToken(r)
+	initializing := sid == "" && req != nil && req.Method == MethodInitialize
 	var negotiated string
-	if sid == "" && req != nil && req.Method == MethodInitialize {
+	if initializing {
 		var ok bool
 		negotiated, ok = negotiateProtocolVersion(protocolVersionFromInit(req), r.Header.Get(headerMCPProtocolVersion))
 		if !ok {
@@ -331,7 +332,9 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	var verified *TokenInfo
-	if sid == "" || s.oauthChallengeEnabled() {
+	// Initialize checks sign-in in every mode. Only the server's hosted
+	// challenge configuration moves sign-in ahead of other session checks.
+	if initializing || s.oauthChallengeEnabled() {
 		var denied bool
 		verified, denied = s.checkStreamSignIn(w, r, authToken)
 		if denied {
@@ -346,7 +349,7 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 	var sess *streamSession
 	switch {
 	case sid == "":
-		if req == nil || req.Method != MethodInitialize {
+		if !initializing {
 			http.Error(w, "Mcp-Session-Id required", http.StatusBadRequest)
 			return
 		}
