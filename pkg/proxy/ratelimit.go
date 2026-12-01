@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// maxAdminLimiterKeys is the most distinct keys the admin limiter keeps.
+// A new key is refused once the map is full; an existing key still updates.
+const maxAdminLimiterKeys = 4096
+
 // rateLimiter implements a simple in-memory token bucket rate limiter
 // keyed by IP address. Designed for admin API protection.
 type rateLimiter struct {
@@ -60,6 +64,9 @@ func (rl *rateLimiter) allow(key string) bool {
 
 	b, ok := rl.buckets[key]
 	if !ok {
+		if len(rl.buckets) >= maxAdminLimiterKeys {
+			return false
+		}
 		b = &bucket{}
 		rl.buckets[key] = b
 	}
@@ -87,19 +94,49 @@ func (b *bucket) prune(cutoff time.Time) {
 }
 
 // extractIP gets the client IP from trusted sources only.
-// X-Forwarded-For is user-spoofable without trusted proxy configuration.
-// Fly.io sets Fly-Client-IP at its edge (not spoofable by clients).
-// Falls back to RemoteAddr (TCP peer) which is always reliable.
-func extractIP(r *http.Request) string {
-	// Fly.io edge header — set by the platform, not the client
-	if flyIP := r.Header.Get("Fly-Client-IP"); flyIP != "" {
-		return strings.TrimSpace(flyIP)
+// Fly-Client-IP is honored only when the TCP peer in RemoteAddr is inside
+// trustedCIDRs (AdminConfig.TrustedProxyCIDRs). An empty list ignores the
+// header and uses RemoteAddr.
+func extractIP(r *http.Request, trustedCIDRs []string) string {
+	if flyIP := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); flyIP != "" && peerInTrustedCIDRs(r.RemoteAddr, trustedCIDRs) {
+		return flyIP
 	}
 
-	// Fall back to RemoteAddr (TCP-level, always trustworthy)
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// peerInTrustedCIDRs reports whether the TCP peer is inside one of cidrs.
+// An empty list matches nothing. A bare IP is treated as a single host.
+func peerInTrustedCIDRs(remoteAddr string, cidrs []string) bool {
+	if len(cidrs) == 0 {
+		return false
+	}
+	host := remoteAddr
+	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, raw := range cidrs {
+		c := strings.TrimSpace(raw)
+		if c == "" {
+			continue
+		}
+		if _, network, err := net.ParseCIDR(c); err == nil {
+			if network.Contains(ip) {
+				return true
+			}
+			continue
+		}
+		if one := net.ParseIP(c); one != nil && one.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }

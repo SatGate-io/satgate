@@ -50,7 +50,7 @@ func TestUpstreamCredentials_MalformedForeignValueForwardedUnchanged(t *testing.
 		`Digest opaque="` + strings.Repeat("%Z", 20000) + `"`,
 		`Digest token="` + escapeEvery("upstream-own-api-key-0123456789") + `"`,
 	}
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -71,7 +71,7 @@ func TestUpstreamCredentials_MalformedForeignValueForwardedUnchanged(t *testing.
 // text, percent-encoded Basic credentials) is not decoded and reaches the
 // upstream as the client sent it, like a token in any other client data.
 func TestUpstreamCredentials_OneWrapperRemovedTwoWrappersForwarded(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)

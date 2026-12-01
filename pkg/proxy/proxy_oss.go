@@ -48,7 +48,10 @@ type Gateway struct {
 	lightning   lightning.Provider
 	proxies     map[string]*httputil.ReverseProxy
 	proxyMu     sync.RWMutex
-	metrics     *Metrics
+	// routeMu guards config.Routes and config.Upstreams. It is not held
+	// across createProxy.
+	routeMu sync.RWMutex
+	metrics *Metrics
 
 	// Rate limiter for admin endpoints
 	adminLimiter *rateLimiter
@@ -218,7 +221,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/health" || r.URL.Path == "/healthz" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, `{"status":"healthy","service":"satgate-oss","routes":%d}`, len(g.config.Routes))
+		g.routeMu.RLock()
+		nroutes := len(g.config.Routes)
+		g.routeMu.RUnlock()
+		fmt.Fprintf(w, `{"status":"healthy","service":"satgate-oss","routes":%d}`, nroutes)
 		return
 	}
 
@@ -227,16 +233,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check payment status endpoint (for polling from frontend)
-	if strings.HasPrefix(r.URL.Path, "/check-payment/") {
-		g.handleCheckPayment(w, r)
-		return
-	}
-
 	// Rate limit built-in admin/API endpoints without throttling customer
 	// upstream routes that happen to live under /api/.
 	if isBuiltInAPIEndpoint(r.URL.Path) {
-		clientIP := extractIP(r)
+		clientIP := extractIP(r, g.config.Admin.TrustedProxyCIDRs)
 		if !g.adminLimiter.allow(clientIP) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "60")
@@ -244,6 +244,12 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"error": "Rate limit exceeded"})
 			return
 		}
+	}
+
+	// Check payment status endpoint (for polling from frontend)
+	if strings.HasPrefix(r.URL.Path, "/check-payment/") {
+		g.handleCheckPayment(w, r)
+		return
 	}
 
 	if strings.HasPrefix(r.URL.Path, "/api/agent/") {
@@ -353,10 +359,6 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.metrics.TotalCapability.Add(1)
 		g.handleCapability(wrapped, r, route)
 
-	case "chargeback":
-		// chargeback (observe/audit/policy_to_proof) supported in refactor for schema validation
-		g.handlePublic(wrapped, r, route)
-
 	case "deny":
 		http.Error(wrapped, "denied", http.StatusForbidden)
 		return
@@ -440,8 +442,9 @@ func (g *Gateway) handleL402(w http.ResponseWriter, r *http.Request, route *conf
 	token := extractL402Token(r)
 	if token != "" {
 		// Verify L402 token (macaroon:preimage format)
-		err := g.verifyL402Token(r, token, route)
+		hash, err := g.verifyL402Token(r, token, route)
 		if err == nil {
+			r = r.WithContext(withL402Pending(r.Context(), hash, route))
 			g.proxyRequest(w, r, route)
 			return
 		}
@@ -467,22 +470,24 @@ func (g *Gateway) handleL402(w http.ResponseWriter, r *http.Request, route *conf
 	g.issueL402Challenge(w, r, route)
 }
 
-// verifyL402Token verifies an L402 payment proof for the request being served.
+// verifyL402Token checks an L402 payment proof for the request being served.
+// It does not consume the payment hash. Consumption happens after a usable
+// upstream connection is obtained, or before a local demo body is written.
 //
 // The proof is accepted only when the macaroon was issued by this gateway as
 // an L402 challenge, the served route's name is unique among the configured
-// routes, its single-valued route and price caveats match the route and its
-// current price, every restriction a holder added (scope, routes, methods,
-// expiry) covers the request, the preimage hashes to its payment_hash, no
-// ban covers the macaroon or a macaroon it was delegated from, and the
-// payment hash has not been consumed before. The payment hash is consumed
-// only after every other check passes, so a refused proof is not consumed.
-func (g *Gateway) verifyL402Token(r *http.Request, token string, route *config.Route) error {
+// routes, its route caveat matches the route, and the price caveat matches
+// the route's current price unless the invoice-amount caveat is present and
+// equals the bound price. Every restriction a holder added (scope, routes,
+// methods, expiry) must cover the request, the preimage must hash to the
+// payment_hash, and no ban may cover the macaroon or a macaroon it was
+// delegated from. A proof for a different route is refused.
+func (g *Gateway) verifyL402Token(r *http.Request, token string, route *config.Route) (string, error) {
 	ctx := r.Context()
 	// L402 format: macaroon:preimage
 	parts := strings.SplitN(token, ":", 2)
 	if len(parts) != 2 {
-		return fmt.Errorf("invalid token format, expected macaroon:preimage")
+		return "", fmt.Errorf("invalid token format, expected macaroon:preimage")
 	}
 	macaroonStr, preimageHex := parts[0], parts[1]
 
@@ -490,46 +495,49 @@ func (g *Gateway) verifyL402Token(r *http.Request, token string, route *config.R
 	// and every absolute expiry are checked here).
 	mac, err := g.macaroonSvc.Verify(macaroonStr)
 	if err != nil {
-		return fmt.Errorf("macaroon verification failed: %w", err)
+		return "", fmt.Errorf("macaroon verification failed: %w", err)
 	}
 	if !mac.IsL402Challenge() {
-		return fmt.Errorf("macaroon was not issued as an L402 challenge")
+		return "", fmt.Errorf("macaroon was not issued as an L402 challenge")
 	}
 
 	paymentHash, err := requiredL402Caveat(mac, macaroon.CaveatPaymentHash)
 	if err != nil {
-		return err
+		return "", err
 	}
 	boundRoute, err := requiredL402Caveat(mac, macaroon.CaveatRoute)
 	if err != nil {
-		return err
+		return "", err
 	}
 	boundPrice, err := requiredL402Caveat(mac, macaroon.CaveatPriceSats)
 	if err != nil {
-		return err
+		return "", err
 	}
 	invoiceAmount, hasInvoiceAmount, err := mac.SingleCaveat(macaroon.CaveatInvoiceAmountSats)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	// Binding: the proof serves only the route it was issued for, at the
-	// price that route has now.
 	if route.Policy.PriceSats <= 0 {
-		return fmt.Errorf("route %q has no price", route.Name)
+		return "", fmt.Errorf("route %q has no price", route.Name)
 	}
 	currentPrice := strconv.FormatInt(route.Policy.PriceSats, 10)
 	if !g.routeNameIsUnique(route.Name) {
-		return fmt.Errorf("route name %q is not unique among configured routes", route.Name)
+		return "", fmt.Errorf("route name %q is not unique among configured routes", route.Name)
 	}
 	if boundRoute != route.Name {
-		return fmt.Errorf("proof was issued for route %q, not %q", boundRoute, route.Name)
+		return "", fmt.Errorf("proof was issued for route %q, not %q", boundRoute, route.Name)
 	}
-	if boundPrice != currentPrice {
-		return fmt.Errorf("proof was issued at %s sats, route %q now costs %s sats", boundPrice, route.Name, currentPrice)
-	}
-	if hasInvoiceAmount && invoiceAmount != currentPrice {
-		return fmt.Errorf("invoice amount %s sats does not match route price %s sats", invoiceAmount, currentPrice)
+	// An invoice-amount caveat equal to the bound price is the amount that
+	// was invoiced. That proof stays valid on this route after the price
+	// changes. Without the caveat, the bound price must equal the current price.
+	if !(hasInvoiceAmount && invoiceAmount == boundPrice) {
+		if boundPrice != currentPrice {
+			return "", fmt.Errorf("proof was issued at %s sats, route %q now costs %s sats", boundPrice, route.Name, currentPrice)
+		}
+		if hasInvoiceAmount && invoiceAmount != currentPrice {
+			return "", fmt.Errorf("invoice amount %s sats does not match route price %s sats", invoiceAmount, currentPrice)
+		}
 	}
 
 	// Restrictions a holder added to narrow the proof must cover this request.
@@ -538,29 +546,54 @@ func (g *Gateway) verifyL402Token(r *http.Request, token string, route *config.R
 		Path:   r.URL.Path,
 		Route:  route.Name,
 	}); err != nil {
-		return fmt.Errorf("proof restriction: %w", err)
+		return "", fmt.Errorf("proof restriction: %w", err)
 	}
 
 	// CRYPTOGRAPHIC PROOF: Verify that SHA256(preimage) == payment_hash
 	// This is the definitive proof of payment - no need to query the Lightning node
 	preimageBytes, err := hex.DecodeString(preimageHex)
 	if err != nil {
-		return fmt.Errorf("invalid preimage hex")
+		return "", fmt.Errorf("invalid preimage hex")
 	}
-	hash := sha256.Sum256(preimageBytes)
-	computedHash := hex.EncodeToString(hash[:])
+	sum := sha256.Sum256(preimageBytes)
+	computedHash := hex.EncodeToString(sum[:])
 	if subtle.ConstantTimeCompare([]byte(computedHash), []byte(paymentHash)) != 1 {
-		return fmt.Errorf("preimage does not match payment_hash")
+		return "", fmt.Errorf("preimage does not match payment_hash")
 	}
 
 	// Revocation: a ban of this proof's macaroon, or of one it was
 	// attenuated from, refuses it before it is consumed.
 	if err := g.checkRevoked(ctx, mac); err != nil {
-		return err
+		return "", err
 	}
 
-	// Replay guard: each payment proof can only be used once. The record
-	// outlives the macaroon (l402ReplayTTL >= l402MacaroonLifetime).
+	return paymentHash, nil
+}
+
+// errL402ProofAlreadyUsed is returned when the payment hash was already consumed.
+var errL402ProofAlreadyUsed = errors.New("payment proof already used")
+
+type l402Pending struct {
+	hash  string
+	route *config.Route
+}
+
+type l402PendingKey struct{}
+
+func withL402Pending(ctx context.Context, hash string, route *config.Route) context.Context {
+	return context.WithValue(ctx, l402PendingKey{}, l402Pending{hash: hash, route: route})
+}
+
+func l402PendingFrom(ctx context.Context) (l402Pending, bool) {
+	p, ok := ctx.Value(l402PendingKey{}).(l402Pending)
+	return p, ok && p.hash != ""
+}
+
+// consumeL402Proof records the payment hash once the gateway is about to
+// deliver the paid response: after a usable upstream connection exists, or
+// before a local demo body is written. It is not called on a failed dial or
+// a failed TLS handshake.
+func (g *Gateway) consumeL402Proof(ctx context.Context, routeName, paymentHash string) error {
 	storeCtx, cancel := context.WithTimeout(ctx, l402ReplayStoreTimeout)
 	defer cancel()
 	first, err := g.l402Seen.Consume(storeCtx, paymentHash, l402ReplayTTL)
@@ -569,10 +602,9 @@ func (g *Gateway) verifyL402Token(r *http.Request, token string, route *config.R
 		return fmt.Errorf("%w: %v", errL402ReplayStoreUnavailable, err)
 	}
 	if !first {
-		return fmt.Errorf("payment proof already used")
+		return errL402ProofAlreadyUsed
 	}
-
-	log.Info().Str("route", route.Name).Str("payment_hash", shortHash(paymentHash)).Msg("L402: payment verified via preimage")
+	log.Info().Str("route", routeName).Str("payment_hash", shortHash(paymentHash)).Msg("L402: payment verified via preimage")
 	return nil
 }
 
@@ -611,6 +643,8 @@ func hasL402Route(cfg *config.Config) bool {
 // duplicate names; this keeps an L402 proof bound to a single route even if
 // the live route table is changed some other way.
 func (g *Gateway) routeNameIsUnique(name string) bool {
+	g.routeMu.RLock()
+	defer g.routeMu.RUnlock()
 	n := 0
 	for i := range g.config.Routes {
 		if g.config.Routes[i].Name == name {
@@ -682,14 +716,16 @@ func isBuiltInAPIEndpoint(path string) bool {
 	return path == "/api/l402/mock-pay" ||
 		strings.HasPrefix(path, "/api/capability/") ||
 		strings.HasPrefix(path, "/api/governance/") ||
-		strings.HasPrefix(path, "/api/agent/")
+		strings.HasPrefix(path, "/api/agent/") ||
+		strings.HasPrefix(path, "/check-payment/")
 }
 
 // handleCheckPayment allows frontend to poll for payment status
 func (g *Gateway) handleCheckPayment(w http.ResponseWriter, r *http.Request) {
 	// Extract payment hash from URL: /check-payment/{payment_hash}
 	paymentHash := strings.TrimPrefix(r.URL.Path, "/check-payment/")
-	if paymentHash == "" || len(paymentHash) != 64 {
+	decoded, decErr := hex.DecodeString(paymentHash)
+	if decErr != nil || len(decoded) != 32 {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		fmt.Fprintf(w, `{"error":"invalid_payment_hash","message":"payment hash must be 64 hex characters"}`)
@@ -815,10 +851,12 @@ func (g *Gateway) validAdminToken(adminToken string) bool {
 // configured matcher the request meets (config.Route.MatchRequest), or nil.
 // r.URL.Path has passed checkRequestPath.
 func (g *Gateway) matchRoute(r *http.Request) *config.Route {
+	g.routeMu.RLock()
+	defer g.routeMu.RUnlock()
 	for i := range g.config.Routes {
-		route := &g.config.Routes[i]
-		if route.MatchRequest(r.URL.Path, r.Method, r.Header) {
-			return route
+		if g.config.Routes[i].MatchRequest(r.URL.Path, r.Method, r.Header) {
+			route := g.config.Routes[i]
+			return &route
 		}
 	}
 	return nil
@@ -846,8 +884,27 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, route *co
 		}
 	}
 
-	// Check for demo routes - return mock data instead of proxying
+	// Check for demo routes - return mock data instead of proxying.
+	// A paid proof is claimed here, before the local body is written.
 	if demoResponse := g.getDemoResponse(route); demoResponse != nil {
+		if pending, ok := l402PendingFrom(r.Context()); ok {
+			name := route.Name
+			if pending.route != nil {
+				name = pending.route.Name
+			}
+			if err := g.consumeL402Proof(r.Context(), name, pending.hash); err != nil {
+				if errors.Is(err, errL402ReplayStoreUnavailable) {
+					http.Error(w, "Payment verification unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				challenge := route
+				if pending.route != nil {
+					challenge = pending.route
+				}
+				g.issueL402Challenge(w, r, challenge)
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		json.NewEncoder(w).Encode(demoResponse)
@@ -893,8 +950,12 @@ func (g *Gateway) proxyRequest(w http.ResponseWriter, r *http.Request, route *co
 	proxy.ServeHTTP(w, out)
 }
 
-// getDemoResponse returns mock demo data for L402 demo routes
+// getDemoResponse returns mock demo data for L402 demo routes when the
+// server flag is set. The zero value forwards those route names.
 func (g *Gateway) getDemoResponse(route *config.Route) map[string]interface{} {
+	if g.config == nil || !g.config.Server.DemoRouteNames {
+		return nil
+	}
 	switch route.Name {
 	case "api-micro":
 		return map[string]interface{}{
@@ -1045,6 +1106,16 @@ func (g *Gateway) createProxy(upstreamURL string, headers map[string]string) (*h
 
 	// Error handler
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if errors.Is(err, errL402ReplayStoreUnavailable) {
+			http.Error(w, "Payment verification unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, errL402ProofAlreadyUsed) {
+			if pending, ok := l402PendingFrom(r.Context()); ok && pending.route != nil {
+				g.issueL402Challenge(w, r, pending.route)
+				return
+			}
+		}
 		log.Error().Err(err).Str("upstream", upstreamURL).Msg("Proxy error")
 		http.Error(w, "Bad Gateway", http.StatusBadGateway)
 	}
@@ -1206,6 +1277,13 @@ func (g *Gateway) handleCapabilityMint(w http.ResponseWriter, r *http.Request) {
 
 // handleCapabilityValidate handles POST /api/capability/validate - Validate a capability token.
 func (g *Gateway) handleCapabilityValidate(w http.ResponseWriter, r *http.Request) {
+	if !g.validAdminToken(r.Header.Get("X-Admin-Token")) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or missing X-Admin-Token"})
+		return
+	}
+
 	var req struct {
 		Token string `json:"token"`
 	}
@@ -1223,7 +1301,7 @@ func (g *Gateway) handleCapabilityValidate(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(map[string]interface{}{
 			"valid": false,
-			"error": err.Error(),
+			"error": "invalid token",
 		})
 		return
 	}
@@ -1603,7 +1681,13 @@ func (g *Gateway) handleGovernanceGraph(w http.ResponseWriter, r *http.Request) 
 
 // handleGovernanceReset handles POST /api/governance/reset - Resets dashboard data.
 func (g *Gateway) handleGovernanceReset(w http.ResponseWriter, r *http.Request) {
-	// ... existing reset logic ...
+	if !g.validAdminToken(r.Header.Get("X-Admin-Token")) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid or missing X-Admin-Token"})
+		return
+	}
+	// Reset is not implemented. A caller with the admin token still gets 200.
 	w.WriteHeader(http.StatusOK)
 }
 

@@ -15,6 +15,7 @@ version: 1
 
 server:
   listen: ":8080"
+  demoRouteNames: true
 
 admin:
   # Generate with: openssl rand -hex 32
