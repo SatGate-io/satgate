@@ -153,42 +153,19 @@ func (s *SSEServer) writeAuthChallenge(w http.ResponseWriter, msg string) {
 	http.Error(w, msg, http.StatusUnauthorized)
 }
 
-// rejectStreamSessionToken checks the token presented on an existing
-// Streamable HTTP session and writes the refusal. It reports true when the
-// request was refused.
-//
-// Challenge off: a token whose hash differs from the session's gets 403, as
-// before. Challenge on (hosted-app sign-in): no token or a token that no
-// longer verifies gets 401 + challenge so the app refreshes or signs in again;
-// a different token that verifies gets 404, which tells the client to start a
-// new session (MCP spec, session management), since a refreshed access token
-// is a different token than the one the session was opened with.
-func (s *SSEServer) rejectStreamSessionToken(w http.ResponseWriter, r *http.Request, sess *streamSession) bool {
-	tok := s.authToken(r)
-	if s.oauthChallengeEnabled() && s.requiresVerifiedStreamToken() {
-		if tok == "" {
-			s.writeAuthChallenge(w, "authentication required")
-			return true
-		}
-		if _, err := s.proxy.auth.Verify(r.Context(), tok); err != nil {
-			if isRevocationUnavailable(err) {
-				writeRevocationUnavailable(w)
-				return true
-			}
-			s.writeAuthChallenge(w, "authentication failed")
-			return true
-		}
-		if !s.streamSessionAllowsToken(sess, tok) {
-			http.Error(w, "session not found", http.StatusNotFound)
-			return true
-		}
+// rejectStreamSessionMismatch checks binding, not sign-in. A different valid
+// hosted bearer (e.g. after a refresh) gets 404 so the client opens a new
+// session. Without hosted sign-in, keep the legacy 403 for mismatches.
+func (s *SSEServer) rejectStreamSessionMismatch(w http.ResponseWriter, tok string, sess *streamSession) bool {
+	if s.streamSessionAllowsToken(sess, tok) {
 		return false
 	}
-	if !s.streamSessionAllowsToken(sess, tok) {
+	if s.oauthChallengeEnabled() && s.requiresVerifiedStreamToken() {
+		http.Error(w, "session not found", http.StatusNotFound)
+	} else {
 		http.Error(w, "session_token_mismatch", http.StatusForbidden)
-		return true
 	}
-	return false
+	return true
 }
 
 // WithMaxStreamableSessions overrides the cap on concurrent Streamable HTTP
@@ -278,6 +255,12 @@ func (s *SSEServer) handleStreamable(w http.ResponseWriter, r *http.Request) {
 
 func (s *SSEServer) handleStreamableDelete(w http.ResponseWriter, r *http.Request) {
 	sid := strings.TrimSpace(r.Header.Get(headerMCPSessionID))
+	token := s.authToken(r)
+	if sid == "" || s.oauthChallengeEnabled() {
+		if _, denied := s.checkStreamSignIn(w, r, token); denied {
+			return
+		}
+	}
 	if sid == "" {
 		http.Error(w, "Mcp-Session-Id required", http.StatusBadRequest)
 		return
@@ -291,7 +274,7 @@ func (s *SSEServer) handleStreamableDelete(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	if s.rejectStreamSessionToken(w, r, sess) {
+	if s.rejectStreamSessionMismatch(w, token, sess) {
 		return
 	}
 	if !s.protocolVersionAllowed(r) {
@@ -337,6 +320,24 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 	}
 
 	sid := strings.TrimSpace(r.Header.Get(headerMCPSessionID))
+	authToken := s.authToken(r)
+	var negotiated string
+	if sid == "" && req != nil && req.Method == MethodInitialize {
+		var ok bool
+		negotiated, ok = negotiateProtocolVersion(protocolVersionFromInit(req), r.Header.Get(headerMCPProtocolVersion))
+		if !ok {
+			http.Error(w, "unsupported protocol version", http.StatusBadRequest)
+			return
+		}
+	}
+	var verified *TokenInfo
+	if sid == "" || s.oauthChallengeEnabled() {
+		var denied bool
+		verified, denied = s.checkStreamSignIn(w, r, authToken)
+		if denied {
+			return
+		}
+	}
 	if sid != "" && !validSessionID(sid) {
 		http.Error(w, "invalid Mcp-Session-Id", http.StatusBadRequest)
 		return
@@ -348,28 +349,6 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 		if req == nil || req.Method != MethodInitialize {
 			http.Error(w, "Mcp-Session-Id required", http.StatusBadRequest)
 			return
-		}
-		negotiated, ok := negotiateProtocolVersion(protocolVersionFromInit(req), r.Header.Get(headerMCPProtocolVersion))
-		if !ok {
-			http.Error(w, "unsupported protocol version", http.StatusBadRequest)
-			return
-		}
-		authToken := s.authToken(r)
-		if denied := s.rejectHardAuthFailure(w, r, authToken); denied {
-			return
-		}
-		// In header auth mode a session is only created for a token that
-		// verifies. A tokenless or unverifiable initialize gets 401 and leaves
-		// nothing in the session map.
-		if s.requiresVerifiedStreamToken() {
-			if authToken == "" {
-				s.writeAuthChallenge(w, "authentication required")
-				return
-			}
-			if _, err := s.proxy.auth.Verify(r.Context(), authToken); err != nil {
-				s.writeAuthChallenge(w, "authentication failed")
-				return
-			}
 		}
 		var created bool
 		sess, created = s.createStreamSession(r.Context(), authToken, negotiated)
@@ -385,10 +364,10 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 			// Lost to a restart, another machine or the idle TTL: served
 			// again under the same id only for the token it was issued to
 			// (streamable_resume.go). Otherwise 404 as before.
-			if sess, found = s.resumeStreamSession(w, r, sid); !found {
+			if sess, found = s.resumeStreamSession(w, r, sid, authToken, verified); !found {
 				return
 			}
-		} else if s.rejectStreamSessionToken(w, r, sess) {
+		} else if s.rejectStreamSessionMismatch(w, authToken, sess) {
 			return
 		}
 		if !s.protocolVersionAllowed(r) {
@@ -414,7 +393,6 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 		sess.bindingOptIn.Store(true)
 	}
 
-	authToken := s.authToken(r)
 	// The connection's credential also travels on the context, apart from
 	// params (see withTransportToken). With sign-every-action on, params that
 	// are not an object are left as they came (see authenticate).
@@ -460,22 +438,36 @@ func (s *SSEServer) handleStreamablePost(w http.ResponseWriter, r *http.Request)
 	_ = json.NewEncoder(w).Encode(rpcResp)
 }
 
-func (s *SSEServer) rejectHardAuthFailure(w http.ResponseWriter, r *http.Request, authToken string) bool {
-	if authToken == "" || s.proxy == nil || s.proxy.auth == nil {
-		return false
-	}
-	if _, err := s.proxy.auth.Verify(r.Context(), authToken); err != nil {
-		if isRevocationUnavailable(err) {
-			writeRevocationUnavailable(w)
-			return true
+// checkStreamSignIn uses initialize's refusal without needing a session.
+// Ordinary verification failures are soft in modes that do not require a bearer.
+func (s *SSEServer) checkStreamSignIn(w http.ResponseWriter, r *http.Request, token string) (*TokenInfo, bool) {
+	required := s.requiresVerifiedStreamToken()
+	if token == "" {
+		if required {
+			s.writeAuthChallenge(w, "authentication required")
 		}
-		errMsg := err.Error()
-		if strings.Contains(errMsg, "enterprise deployment") || strings.Contains(errMsg, "token revoked") {
-			s.writePreConnectDenial(w, r, errMsg)
-			return true
-		}
+		return nil, required
 	}
-	return false
+	if s.proxy == nil || s.proxy.auth == nil {
+		return nil, false
+	}
+	info, err := s.proxy.auth.Verify(r.Context(), token)
+	if err == nil {
+		return info, false
+	}
+	if isRevocationUnavailable(err) {
+		writeRevocationUnavailable(w)
+		return nil, true
+	}
+	errMsg := err.Error()
+	if strings.Contains(errMsg, "enterprise deployment") || strings.Contains(errMsg, "token revoked") {
+		s.writePreConnectDenial(w, r, errMsg)
+		return nil, true
+	}
+	if required {
+		s.writeAuthChallenge(w, "authentication failed")
+	}
+	return nil, required
 }
 
 func isStreamableNotification(req *Request) bool {
