@@ -17,12 +17,18 @@ type CheckedOrder struct {
 	fields   map[string]json.RawMessage
 }
 
-// Fields returns a copy of the fixed projection. Nil raw messages encode as
-// explicit JSON nulls. The returned values must only be used privately.
-func (o CheckedOrder) Fields() map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage, len(o.fields))
-	for k, v := range o.fields {
-		out[k] = append(json.RawMessage(nil), v...)
+// CommitmentText returns the exact argument value tokens from the checked
+// projection, omitting absent fields. A nil map means the text is unavailable.
+// These values must only be used privately.
+func (o CheckedOrder) CommitmentText() map[string]string {
+	if o.fields == nil {
+		return nil
+	}
+	out := make(map[string]string, len(o.fields))
+	for k, raw := range o.fields {
+		if raw != nil {
+			out[k] = string(raw)
+		}
 	}
 	return out
 }
