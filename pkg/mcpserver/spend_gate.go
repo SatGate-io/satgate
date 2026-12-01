@@ -91,6 +91,11 @@ type SpendGate struct {
 	// the two order tools the gate knows (toolcontrols.SymbolCapTool).
 	BudgetGoverns func(tool string) bool
 
+	// ReceiptOrder classifies an order by its resolved tool name for receipt
+	// annotations only. When nil, use the built-in order-cost tools and
+	// orders identified by a successfully reserved event-cost limit.
+	ReceiptOrder func(tool string) bool
+
 	// now is the clock; nil means time.Now. Tests set it.
 	now func() time.Time
 }
@@ -498,10 +503,16 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		ArgumentField: first.limit.Field,
 		Window:        string(first.limit.Window),
 		Limit:         first.limit.Max,
-		SpendUnit:     toolcontrols.SpendFieldUnit(first.limit.Field),
-		SpendCounts:   first.limit.Field,
 		WindowTotal:   formatUnits(first.total),
 		Symbol:        symbol,
+	}
+	order := argrules.IsOrderTool(own)
+	if g.ReceiptOrder != nil {
+		order = g.ReceiptOrder(own)
+	} else {
+		for _, h := range taken {
+			order = order || h.limit.Value == argrules.EventCostBasis
+		}
 	}
 	detail.Limits = make([]GateLimitReceipt, len(taken))
 	for i, h := range taken {
@@ -509,14 +520,16 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			detail.Shared = true
 		}
 		detail.Limits[i] = GateLimitReceipt{
-			Unit:        toolcontrols.SpendFieldUnit(h.limit.Field),
-			Counts:      h.limit.Field,
 			Window:      string(h.limit.Window),
 			Limit:       h.limit.Max,
 			WindowTotal: formatUnits(h.total),
 			Shared:      h.limit.Budget != "",
 		}
+		if order {
+			detail.Limits[i].Unit, detail.Limits[i].Counts = spendReceiptBasis(h.limit)
+		}
 	}
+	detail.SpendUnit, detail.SpendCounts = detail.Limits[0].Unit, detail.Limits[0].Counts
 	return &GateAdmission{
 		Detail: detail,
 		Settle: func(ctx context.Context, o GateOutcome) {
@@ -534,6 +547,18 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			giveBack()
 		},
 	}, nil
+}
+
+func spendReceiptBasis(l toolcontrols.SpendLimit) (unit, counts string) {
+	switch l.Value {
+	case "":
+		return toolcontrols.SpendFieldUnit(l.Field), l.Field
+	case argrules.OrderCostBasis:
+		return "USD", l.Value
+	default:
+		// A registered event schema supplies a price, not its denomination.
+		return "", l.Value
+	}
 }
 
 func heldAt(taken []held, key string) *held {

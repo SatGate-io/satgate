@@ -40,7 +40,7 @@ func TestAllowedCallListsEverySpendLimitItCounted(t *testing.T) {
 		t.Fatalf("ControlLimits = %+v, want both limits", allowed.ControlLimits)
 	}
 	want := []GateLimitReceipt{
-		{Window: "day", Limit: "300", WindowTotal: "12.01", Unit: "USD", Counts: "dollar_amount"},
+		{Window: "day", Limit: "300", WindowTotal: "12.01", Unit: "USD", Counts: "order_max_cost"},
 		{Window: "day", Limit: "200", WindowTotal: "42", Shared: true, Unit: "USD", Counts: "dollar_amount"},
 	}
 	for i := range want {
