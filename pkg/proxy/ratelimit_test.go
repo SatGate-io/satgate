@@ -57,7 +57,7 @@ func TestExtractIP(t *testing.T) {
 		expected string
 	}{
 		{"no headers", "", "192.168.1.1:12345", "192.168.1.1"},
-		{"fly-client-ip", "10.0.0.1", "192.168.1.1:12345", "10.0.0.1"},
+		{"fly-client-ip", "10.0.0.1", "192.168.1.1:12345", "192.168.1.1"},
 		{"xff ignored", "", "proxy:8080", "proxy"}, // XFF no longer trusted
 		{"no port", "", "192.168.1.1", "192.168.1.1"},
 	}
@@ -71,7 +71,7 @@ func TestExtractIP(t *testing.T) {
 			if tt.flyIP != "" {
 				r.Header.Set("Fly-Client-IP", tt.flyIP)
 			}
-			got := extractIP(r)
+			got := extractIP(r, nil)
 			if got != tt.expected {
 				t.Errorf("extractIP() = %q, want %q", got, tt.expected)
 			}

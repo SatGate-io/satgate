@@ -37,20 +37,22 @@ type Store interface {
 // MemoryStore is an in-memory implementation of Store (for testing/single instance)
 // Thread-safe via internal mutex
 type MemoryStore struct {
-	mu       sync.RWMutex
-	banned   map[string]BanRecord
-	minted   map[string]*MintedToken
-	usage    map[string]*UsageStats
-	counters map[string]int64
+	mu            sync.RWMutex
+	banned        map[string]BanRecord
+	minted        map[string]*MintedToken
+	usage         map[string]*UsageStats
+	counters      map[string]int64
+	counterExpiry map[string]time.Time // window end from the first increment; not extended later
 }
 
 // NewMemoryStore creates a new in-memory store
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		banned:   make(map[string]BanRecord),
-		minted:   make(map[string]*MintedToken),
-		usage:    make(map[string]*UsageStats),
-		counters: make(map[string]int64),
+		banned:        make(map[string]BanRecord),
+		minted:        make(map[string]*MintedToken),
+		usage:         make(map[string]*UsageStats),
+		counters:      make(map[string]int64),
+		counterExpiry: make(map[string]time.Time),
 	}
 }
 
@@ -145,6 +147,17 @@ func (m *MemoryStore) GetAllUsage(ctx context.Context) (map[string]*UsageStats, 
 func (m *MemoryStore) IncrementCounter(ctx context.Context, key string, ttl time.Duration) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.counterExpiry == nil {
+		m.counterExpiry = make(map[string]time.Time)
+	}
+	now := time.Now()
+	if exp, ok := m.counterExpiry[key]; ok && !exp.After(now) {
+		delete(m.counters, key)
+		delete(m.counterExpiry, key)
+	}
+	if _, exists := m.counters[key]; !exists && ttl > 0 {
+		m.counterExpiry[key] = now.Add(ttl)
+	}
 	m.counters[key]++
 	return m.counters[key], nil
 }
@@ -162,6 +175,7 @@ func (m *MemoryStore) Reset(ctx context.Context) error {
 	m.minted = make(map[string]*MintedToken)
 	m.usage = make(map[string]*UsageStats)
 	m.counters = make(map[string]int64)
+	m.counterExpiry = make(map[string]time.Time)
 	return nil
 }
 

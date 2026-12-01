@@ -4,6 +4,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 HOME = ROOT / "app" / "components" / "HomeClient.tsx"
+SITE_MENU = ROOT / "app" / "components" / "SiteMenu.tsx"
 PRICING = ROOT / "app" / "pricing" / "page.tsx"
 SANDBOX = ROOT / "app" / "sandbox" / "page.tsx"
 SANDBOX_LAYOUT = ROOT / "app" / "sandbox" / "layout.tsx"
@@ -18,15 +19,16 @@ BACK_LINK_PAGES = [
 errors: list[str] = []
 
 home = HOME.read_text()
-if "Live Demo" in home:
+site_menu = SITE_MENU.read_text()
+if "Live Demo" in home or "Live Demo" in site_menu:
     errors.append("homepage top nav still contains Live Demo")
-if "Open Sandbox" in home or ">Sandbox<" in home:
+if any(stale in source for stale in ["Open Sandbox", ">Sandbox<"] for source in [home, site_menu]):
     errors.append("homepage still exposes Sandbox as public label")
-if 'href="/sandbox#golden-path"' not in home or "Try the 90-second demo" not in home or ">Demo</Link>" not in home:
+if 'href="/sandbox#golden-path"' not in home or "Try the 90-second demo" not in home or ">Demo</Link>" not in site_menu:
     errors.append("homepage does not route Demo nav/CTA to the deterministic /sandbox#golden-path proof")
 for crowded in ["Capability Auth", "Control Plane", "Tools", "Integrations", "Blog", "GitHub"]:
     desktop_marker = f'>{crowded}</Link>' if crowded != "GitHub" else f'>{crowded}</a>'
-    if desktop_marker in home.split("{/* Mobile menu button */}", 1)[0]:
+    if desktop_marker in site_menu.split("{/* Mobile menu button */}", 1)[0]:
         errors.append(f"desktop nav still includes crowded link: {crowded}")
 
 pricing = PRICING.read_text()

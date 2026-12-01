@@ -259,7 +259,7 @@ func TestRevocation_BuiltInEndpointsRefuseDescendantOfBannedToken(t *testing.T) 
 	if rec := bearerGet(t, gw, "/api/capability/admin", child.Token); rec.Code != http.StatusForbidden {
 		t.Fatalf("admin with descendant of banned token: want 403, got %d", rec.Code)
 	}
-	rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": child.Token}, false)
+	rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": child.Token}, true)
 	var body map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&body)
 	if rec.Code != http.StatusUnauthorized || body["valid"] != false {
@@ -416,7 +416,7 @@ func TestRevocation_StoreUnavailableFailsClosed(t *testing.T) {
 	if rec := bearerGet(t, gw, "/api/capability/ping", root); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("ping with store down: want 503, got %d", rec.Code)
 	}
-	if rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": root}, false); rec.Code != http.StatusServiceUnavailable {
+	if rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": root}, true); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("validate with store down: want 503, got %d", rec.Code)
 	}
 	if rec := postJSON(t, gw, "/api/capability/delegate", map[string]any{"parentToken": root, "caveats": []string{"scope = api:read"}}, false); rec.Code != http.StatusServiceUnavailable {

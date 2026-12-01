@@ -103,27 +103,11 @@ func TestAgentLoopStagesSimulatesAndPromotesARealHTTPCall(t *testing.T) {
 		t.Fatalf("promote %d %s", promoted.Code, promoted.Body.String())
 	}
 	live := agentGet(t, gw, "/orders")
-	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), `"ok":true`) {
-		t.Fatalf("live request after promote: %d %s", live.Code, live.Body.String())
+	if live.Code != http.StatusNotImplemented || hits != 1 || strings.Contains(live.Body.String(), `"ok":true`) {
+		t.Fatalf("live observe forwarded: %d %s hits %d", live.Code, live.Body.String(), hits)
 	}
-	if hits != 2 {
-		t.Fatalf("live request did not reach upstream, hits %d", hits)
-	}
-	packID := live.Header().Get("SatGate-Evidence-Pack")
-	if packID == "" {
-		t.Fatal("live request did not return a pack")
-	}
-	req := httptest.NewRequest(http.MethodGet, "/api/agent/pack/"+packID, nil)
-	req.Header.Set("X-Admin-Token", "admin-secret")
-	got := httptest.NewRecorder()
-	gw.ServeHTTP(got, req)
-	var livePack map[string]any
-	decode(t, got, &livePack)
-	if livePack["decision"] != "allowed" || livePack["upstream_contacted"] != true || livePack["settlement"] != false || livePack["provider_price_status"] != "UNKNOWN" {
-		t.Fatalf("live pack: %+v", livePack)
-	}
-	if !verifierAccepts(t, livePack) {
-		t.Fatal("public verifier rejected the live pack")
+	if !strings.Contains(live.Body.String(), "Policy 'chargeback' not supported in OSS") {
+		t.Fatalf("live body %s", live.Body.String())
 	}
 }
 
@@ -187,18 +171,8 @@ func TestAgentLoopDenyDoesNotContactUpstreamAndMCPRecordsTheTool(t *testing.T) {
 	liveReq := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 	liveRec := httptest.NewRecorder()
 	gw.ServeHTTP(liveRec, liveReq)
-	if liveRec.Code != http.StatusOK || hits != 2 {
-		t.Fatalf("live mcp: %d hits %d", liveRec.Code, hits)
-	}
-	packID := liveRec.Header().Get("SatGate-Evidence-Pack")
-	got := httptest.NewRecorder()
-	fetch := httptest.NewRequest(http.MethodGet, "/api/agent/pack/"+packID, nil)
-	fetch.Header.Set("X-Admin-Token", "admin-secret")
-	gw.ServeHTTP(got, fetch)
-	var livePack map[string]any
-	decode(t, got, &livePack)
-	if livePack["route_or_tool"] != "get_portfolio" || livePack["upstream_contacted"] != true {
-		t.Fatalf("live mcp pack: %+v", livePack)
+	if liveRec.Code != http.StatusNotImplemented || hits != 1 {
+		t.Fatalf("live mcp observe forwarded: %d hits %d body %s", liveRec.Code, hits, liveRec.Body.String())
 	}
 }
 
@@ -427,11 +401,11 @@ func TestAgentLoopPromotedRouteSurvivesANewProcess(t *testing.T) {
 		Cloud: &config.CloudConfig{SSRF: &config.CloudSSRFConfig{AllowPrivateIPs: true}},
 	})
 	live := agentGet(t, next, "/orders")
-	if live.Code != http.StatusOK || !strings.Contains(live.Body.String(), `"ok":true`) || live.Header().Get("SatGate-Evidence-Pack") == "" {
-		t.Fatalf("promoted route did not survive: %d %s", live.Code, live.Body.String())
+	if live.Code != http.StatusNotImplemented || strings.Contains(live.Body.String(), `"ok":true`) {
+		t.Fatalf("promoted observe route forwarded or was not restored: %d %s", live.Code, live.Body.String())
 	}
-	if hits < 2 {
-		t.Fatalf("restarted route did not reach upstream, hits %d", hits)
+	if hits != 1 {
+		t.Fatalf("restarted route reached upstream, hits %d", hits)
 	}
 }
 
@@ -465,8 +439,8 @@ func TestAgentLoopPromoteAfterRestartUsesTheSavedPack(t *testing.T) {
 		t.Fatalf("promote after restart: %d %s", promoted.Code, promoted.Body.String())
 	}
 	live := agentGet(t, next, "/orders")
-	if live.Code != http.StatusOK || hits < 2 {
-		t.Fatalf("live after restarted promote: %d hits %d", live.Code, hits)
+	if live.Code != http.StatusNotImplemented || hits != 1 {
+		t.Fatalf("live after restarted promote: %d hits %d body %s", live.Code, hits, live.Body.String())
 	}
 }
 

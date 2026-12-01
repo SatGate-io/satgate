@@ -204,7 +204,7 @@ func sendAuthorization(t *testing.T, front string, up *requestRecorder, values .
 // On public and chargeback routes, an Authorization value that carries a
 // token this gateway issued, in any form, does not reach the upstream.
 func TestUpstreamCredentials_IssuedTokenRemovedInEveryAuthorizationForm(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -223,7 +223,7 @@ func TestUpstreamCredentials_IssuedTokenRemovedInEveryAuthorizationForm(t *testi
 // On public and chargeback routes, an Authorization field that carries no
 // token this gateway issued reaches the upstream unchanged.
 func TestUpstreamCredentials_ForeignCredentialForwardedUnchanged(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -243,7 +243,7 @@ func TestUpstreamCredentials_ForeignCredentialForwardedUnchanged(t *testing.T) {
 // Authorization field as a gateway token, in another value or joined to it
 // with a comma, is not forwarded either: the whole field is dropped.
 func TestUpstreamCredentials_ForeignCredentialBesideGatewayTokenDroppedWithField(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -272,7 +272,7 @@ func TestUpstreamCredentials_ForeignCredentialBesideGatewayTokenDroppedWithField
 // Reviewer case: a gateway-issued token under the Basic or Digest scheme,
 // or after "Bearer" and a tab, is removed on public and chargeback routes.
 func TestReviewerCase_IssuedTokenUnderBasicDigestOrTabRemoved(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback"} {
+	for _, kind := range []string{"public"} {
 		t.Run(kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, _ := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -338,7 +338,7 @@ func sendRaw(t *testing.T, srvURL, raw string) int {
 // (an MCP route) or the body is read while it is forwarded. Trailers the
 // gateway does not own still reach the upstream when they are forwarded.
 func TestUpstreamTrailers_GatewayCredentialsRemovedFromTrailers(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback", "capability", ""} {
+	for _, kind := range []string{"public", "capability", ""} {
 		for _, preRead := range []bool{true, false} {
 			name := kind
 			if name == "" {
@@ -448,7 +448,7 @@ func TestUpstreamTrailers_PublicRouteKeepsForeignAuthorizationTrailer(t *testing
 // do not reach the upstream on public, chargeback, capability and default
 // routes; nor do owned trailers a client attaches with net/http.
 func TestReviewerCase_TrailersCarryNoGatewayCredential(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback", "capability", ""} {
+	for _, kind := range []string{"public", "capability", ""} {
 		t.Run("raw/"+kind, func(t *testing.T) {
 			up := newRequestRecorder(t)
 			gw, cfg := newTestGatewayWithUpstream(t, up.srv, kind)
@@ -646,7 +646,7 @@ func TestReviewerCase_CompatRefusalsNameUpstreamAndEntry(t *testing.T) {
 // same Authorization field goes with it), the refusing routes forward
 // nothing, and a redirect is not followed.
 func TestReviewerCase_RouteAndResponseMatrixKeepsCredentialBoundary(t *testing.T) {
-	for _, kind := range []string{"public", "chargeback", "capability", "", "deny", "fiat402", "unknown"} {
+	for _, kind := range []string{"public", "capability", "", "deny", "fiat402", "unknown", "chargeback"} {
 		for _, status := range []int{200, 302, 500, 101} {
 			t.Run(kind+http.StatusText(status), func(t *testing.T) {
 				got := make(chan http.Header, 2)
@@ -689,7 +689,7 @@ func TestReviewerCase_RouteAndResponseMatrixKeepsCredentialBoundary(t *testing.T
 				}
 				_, _ = io.Copy(io.Discard, resp.Body)
 				resp.Body.Close()
-				if kind == "deny" || kind == "fiat402" || kind == "unknown" {
+				if kind == "deny" || kind == "fiat402" || kind == "unknown" || kind == "chargeback" {
 					select {
 					case <-got:
 						t.Error("refused route forwarded")

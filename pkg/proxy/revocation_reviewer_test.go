@@ -123,7 +123,7 @@ func TestRevocation_DenialBodiesCarryCodeAndDoNotEchoToken(t *testing.T) {
 			t.Fatalf("%s: status %d", path, rec.Code)
 		}
 	}
-	rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": tok}, false)
+	rec := postJSON(t, gw, "/api/capability/validate", map[string]string{"token": tok}, true)
 	if body := rec.Body.String(); rec.Code != http.StatusUnauthorized || !strings.Contains(body, `"valid":false`) || !strings.Contains(body, `"code":"TOKEN_BANNED"`) || strings.Contains(body, tok) {
 		t.Fatalf("validate: status %d", rec.Code)
 	}

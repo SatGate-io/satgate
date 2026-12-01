@@ -501,9 +501,16 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		WindowTotal:   formatUnits(first.total),
 		Symbol:        symbol,
 	}
-	for _, h := range taken {
+	detail.Limits = make([]GateLimitReceipt, len(taken))
+	for i, h := range taken {
 		if h.limit.Budget != "" {
 			detail.Shared = true
+		}
+		detail.Limits[i] = GateLimitReceipt{
+			Window:      string(h.limit.Window),
+			Limit:       h.limit.Max,
+			WindowTotal: formatUnits(h.total),
+			Shared:      h.limit.Budget != "",
 		}
 	}
 	return &GateAdmission{

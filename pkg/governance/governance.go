@@ -972,9 +972,8 @@ func (s *Service) CheckUsageLimit(signature string, maxCalls int64, windowSecond
 
 	count, err := s.store.IncrementCounter(ctx, key, ttl)
 	if err != nil {
-		// On error, allow (fail open for availability)
 		log.Warn().Err(err).Str("signature", signature).Msg("Usage limit check failed, allowing request")
-		return true, 0, err
+		return false, 0, err
 	}
 
 	return count <= maxCalls, count, nil

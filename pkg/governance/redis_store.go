@@ -318,16 +318,18 @@ func (r *RedisStore) GetAllUsage(ctx context.Context) (map[string]*UsageStats, e
 func (r *RedisStore) IncrementCounter(ctx context.Context, key string, ttl time.Duration) (int64, error) {
 	fullKey := keyCounter + key
 
-	// Use INCR + EXPIRE in a transaction
-	pipe := r.client.Pipeline()
-	incr := pipe.Incr(ctx, fullKey)
-	pipe.Expire(ctx, fullKey, ttl)
-	_, err := pipe.Exec(ctx)
+	n, err := r.client.Incr(ctx, fullKey).Result()
 	if err != nil {
 		return 0, err
 	}
-
-	return incr.Val(), nil
+	// Start the window on the first increment only. A later increment must
+	// not call Expire, or the window would begin again.
+	if n == 1 {
+		if err := r.client.Expire(ctx, fullKey, ttl).Err(); err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
 }
 
 // GetCounter returns the current value of a counter
