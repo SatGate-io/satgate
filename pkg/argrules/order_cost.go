@@ -173,23 +173,33 @@ func inFoldedList(list []string, v string) bool {
 // strictly as argument rules read it (see CheckCallShape): a call that reads
 // two ways is refused as unreadable, not valued.
 func OrderMaxCostOfCall(params json.RawMessage, sentTool, orderTool string) (OrderCost, OrderCostWhy) {
-	if CheckCallShape(params, sentTool) != NumericFieldOK {
+	args, why := OrderCallArguments(params, sentTool)
+	if why != NumericFieldOK {
 		return OrderCost{}, WhyUnreadable
+	}
+	return OrderMaxCost(orderTool, args)
+}
+
+// OrderCallArguments returns the strict, case-sensitive argument object read
+// by order valuation. A missing or null arguments object is represented by nil.
+func OrderCallArguments(params json.RawMessage, sentTool string) (map[string]json.RawMessage, string) {
+	if CheckCallShape(params, sentTool) != NumericFieldOK {
+		return nil, NumericFieldUnreadable
 	}
 	top, err := objectOf(params)
 	if err != nil {
-		return OrderCost{}, WhyUnreadable
+		return nil, NumericFieldUnreadable
 	}
 	var args map[string]json.RawMessage
 	if raw, ok := top["arguments"]; ok {
 		trimmed := bytes.TrimSpace(raw)
 		if !bytes.Equal(trimmed, []byte("null")) {
 			if args, err = objectOf(trimmed); err != nil {
-				return OrderCost{}, WhyUnreadable
+				return nil, NumericFieldUnreadable
 			}
 		}
 	}
-	return OrderMaxCost(orderTool, args)
+	return args, NumericFieldOK
 }
 
 // OrderMaxCost values the arguments of a call to tool. args is

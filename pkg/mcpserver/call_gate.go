@@ -103,7 +103,8 @@ type GateReceiptDetail struct {
 	// Set on an allowed call only. A refusal does not carry it. Each entry
 	// is text the gate chose; none is a budget id or name, an argument
 	// value, this call's amount, or the room left.
-	Limits []GateLimitReceipt
+	Limits       []GateLimitReceipt
+	checkedOrder *CheckedOrder // in memory only
 }
 
 // GateLimitReceipt is one limit a call counted against.
@@ -120,7 +121,7 @@ type GateLimitReceipt struct {
 func (d GateReceiptDetail) IsZero() bool {
 	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
 		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
-		len(d.Limits) == 0
+		len(d.Limits) == 0 && d.checkedOrder == nil
 }
 
 // GateOutcome says how an admitted call ended.
@@ -361,6 +362,10 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 	if len(limits) == 0 {
 		limits = b.Limits
 	}
+	order := a.checkedOrder
+	if order == nil {
+		order = b.checkedOrder
+	}
 	unit, counts := a.SpendUnit, a.SpendCounts
 	if a.Limit == "" {
 		unit, counts = b.SpendUnit, b.SpendCounts
@@ -378,6 +383,7 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		Symbol:        pick(a.Symbol, b.Symbol),
 		Remaining:     pick(a.Remaining, b.Remaining),
 		Limits:        limits,
+		checkedOrder:  order,
 	}
 }
 
