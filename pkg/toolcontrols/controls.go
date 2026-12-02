@@ -840,11 +840,20 @@ func HasControls(caveats []string) bool {
 // ("dollar_amount", "usd") gets a $ sign; any other field is left as a plain
 // number, since the unit is not known.
 func FormatAmount(field, amount string) string {
-	f := strings.ToLower(field)
-	if strings.Contains(f, "dollar") || strings.Contains(f, "usd") {
+	if SpendFieldUnit(field) == "USD" {
 		return "$" + amount
 	}
 	return amount
+}
+
+// SpendFieldUnit is the unit already used to display the limit, or empty
+// when a policy-defined numeric field has no known unit.
+func SpendFieldUnit(field string) string {
+	f := strings.ToLower(field)
+	if strings.Contains(f, "dollar") || strings.Contains(f, "usd") {
+		return "USD"
+	}
+	return ""
 }
 
 func (w Window) phrase() string {
