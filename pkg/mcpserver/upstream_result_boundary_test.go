@@ -75,8 +75,13 @@ func TestUpstreamResultJSONReadBoundary(t *testing.T) {
 				elapsed := time.Since(start)
 				if tc.stall {
 					t.Logf("STALLED %s delivered=%t elapsed=%v", contentType, resp != nil, elapsed)
-					if elapsed >= time.Second {
-						t.Errorf("stalled reply took %v; want under 1s", elapsed)
+					// The upstream holds its reply open for 5s after the last
+					// byte. Delivery must not wait for that close. Reading 10 MiB
+					// under -race on a loaded CI runner takes over 1s, so the
+					// bound sits between that and the hold; the endedHold check
+					// below is the exact test of "before the peer closes".
+					if elapsed >= 3*time.Second {
+						t.Errorf("stalled reply took %v; want under 3s (the upstream holds 5s)", elapsed)
 					}
 					select {
 					case <-startedHold:
