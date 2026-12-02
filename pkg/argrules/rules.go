@@ -126,6 +126,7 @@ type Condition struct {
 
 	OneOf                []string
 	ASCIICaseInsensitive bool
+	RecipientOneOf       []string // original order and spelling
 
 	Max *Decimal
 	Min *Decimal
@@ -308,6 +309,16 @@ func parseCondition(tool, field string, raw json.RawMessage) (Condition, error) 
 	obj, err := objectOf(raw)
 	if err != nil {
 		return Condition{}, ruleErr("conditions for %s.%s must be an object", tool, field)
+	}
+	if rawList, ok := obj["recipient_one_of"]; ok {
+		if len(obj) != 1 {
+			return Condition{}, ErrInvalid
+		}
+		list, err := parseRecipients(rawList)
+		if err != nil {
+			return Condition{}, err
+		}
+		return Condition{Field: field, RecipientOneOf: list}, nil
 	}
 	if _, hasSchema := obj["schema"]; hasSchema && field == EventOrderField {
 		// The reserved event_order condition. It is read only when it names a
@@ -605,6 +616,12 @@ func Marshal(rules []Rule) ([]byte, error) {
 						cond["ascii_case_insensitive"] = true
 					}
 				}
+				if f.RecipientOneOf != nil {
+					cond["recipient_one_of"] = f.RecipientOneOf
+					if f.ASCIICaseInsensitive {
+						cond["ascii_case_insensitive"] = true
+					}
+				}
 				if f.Max != nil {
 					cond["max"] = f.Max.String()
 				}
@@ -719,23 +736,29 @@ func ParseScopeValue(value string) ([]Rule, error) {
 
 // Describe is the plain-words form shown to a token owner.
 func Describe(rules []Rule) []string {
-	return describeRules(rules, describeCondition)
+	return describeRules(rules, describeCondition, true)
 }
 
 // describeRules builds one line per rule with the given clause writer. Describe
 // (owner, full values) and AgentLines (agent, safe values) share it.
-func describeRules(rules []Rule, clause func(Condition) string) []string {
+func describeRules(rules []Rule, clause func(Condition) string, owner bool) []string {
 	var out []string
 	for _, r := range rules {
 		var alts []string
+		var end string
 		for _, s := range r.Shapes {
 			var parts []string
 			for _, f := range s.Fields {
-				parts = append(parts, clause(f))
+				text := clause(f)
+				if owner && f.RecipientOneOf != nil {
+					text = strings.TrimSuffix(text, ".")
+					end = "."
+				}
+				parts = append(parts, text)
 			}
 			alts = append(alts, strings.Join(parts, " and "))
 		}
-		out = append(out, fmt.Sprintf("%s: allowed only when %s", r.Tool, strings.Join(alts, "; or when ")))
+		out = append(out, fmt.Sprintf("%s: allowed only when %s%s", r.Tool, strings.Join(alts, "; or when "), end))
 	}
 	return out
 }
@@ -748,6 +771,8 @@ func describeCondition(f Condition) string {
 		return fmt.Sprintf("order cost is at most %s", f.MaxCost)
 	case f.Absent:
 		return fmt.Sprintf("%s is not sent", f.Field)
+	case f.RecipientOneOf != nil:
+		return f.Field + " is limited to your recipient list."
 	case f.OneOf != nil:
 		suffix := ""
 		if f.ASCIICaseInsensitive {
@@ -874,6 +899,9 @@ type Denial struct {
 	// It is set only for a ReasonNoShape denial that names a field. It is for
 	// the refused caller and is not part of any signed receipt.
 	Allowed string
+	// RecipientFailure marks Allowed as a complete refusal message rather
+	// than an explanation to append to the ordinary refusal message.
+	RecipientFailure bool
 }
 
 func (d *Denial) Error() string {
