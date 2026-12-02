@@ -493,7 +493,7 @@ func (m *UpstreamManager) connectStdio(name string, cfg UpstreamConfig) (*Upstre
 // If the upstream process dies, it attempts to respawn (stdio only).
 func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) {
 	for {
-		msg, err := client.transport.ReadMessage(ctx)
+		incoming, err := readUpstreamMessage(ctx, client.transport)
 		if err != nil {
 			if ctx.Err() != nil || client.closed.Load() {
 				return // context cancelled or client closed on purpose: clean shutdown
@@ -524,6 +524,7 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 			continue
 		}
 
+		msg := incoming.raw
 		_, resp, err := ParseMessage(msg)
 		if err != nil {
 			if m.redacting() {
@@ -553,6 +554,8 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 				// decoded version necessarily came from that member.
 				resp.UpstreamErrorOnlyV2 = resp.JSONRPC == "2.0" && upstreamErrorOnlyV2(msg)
 			}
+			resp.UpstreamResultOnlyV2 = incoming.complete && resp.Error == nil &&
+				upstreamResultEnvelope(msg)
 			ch.(chan *Response) <- resp
 		} else {
 			if m.redacting() {

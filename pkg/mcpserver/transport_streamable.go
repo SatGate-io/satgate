@@ -34,7 +34,7 @@ type StreamableHTTPTransport struct {
 	sessionMu sync.RWMutex
 
 	// Inbound messages (from SSE responses and notification stream)
-	inbox  chan json.RawMessage
+	inbox  chan upstreamMessage
 	errors chan error
 
 	// Notification SSE stream
@@ -71,7 +71,7 @@ func NewStreamableHTTPTransport(url string, headers map[string]string, tlsSkipVe
 		url:         strings.TrimRight(url, "/"),
 		headers:     headers,
 		httpClient:  httpClient,
-		inbox:       make(chan json.RawMessage, 64),
+		inbox:       make(chan upstreamMessage, 64),
 		errors:      make(chan error, 8),
 		ctx:         ctx,
 		cancel:      cancel,
@@ -155,13 +155,18 @@ func (t *StreamableHTTPTransport) maybeStartNotificationListener() {
 
 // ReadMessage blocks until a message arrives from either a POST response or the notification stream.
 func (t *StreamableHTTPTransport) ReadMessage(ctx context.Context) (json.RawMessage, error) {
+	msg, err := t.readUpstreamMessage(ctx)
+	return msg.raw, err
+}
+
+func (t *StreamableHTTPTransport) readUpstreamMessage(ctx context.Context) (upstreamMessage, error) {
 	select {
 	case msg := <-t.inbox:
 		return msg, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return upstreamMessage{}, ctx.Err()
 	case <-t.ctx.Done():
-		return nil, fmt.Errorf("streamable HTTP transport closed")
+		return upstreamMessage{}, fmt.Errorf("streamable HTTP transport closed")
 	}
 }
 
@@ -242,7 +247,7 @@ func (t *StreamableHTTPTransport) WriteMessage(ctx context.Context, msg json.Raw
 	case strings.HasPrefix(ct, "application/json"):
 		// Single JSON response
 		defer resp.Body.Close()
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024)) // 10MB max
+		body, complete, err := readUpstreamJSONBody(resp.Body, resp.ContentLength)
 		if err != nil {
 			if t.redact {
 				// A chunked-body or framing error quotes upstream bytes.
@@ -253,37 +258,49 @@ func (t *StreamableHTTPTransport) WriteMessage(ctx context.Context, msg json.Raw
 
 		// Check if it's a JSON-RPC batch (array)
 		trimmed := bytes.TrimSpace(body)
+		// Keep the historical trim for delivery, but it can accept whitespace
+		// that is not valid JSON. Such a body cannot attest a result.
+		complete = complete && len(trimmed) == len(bytes.Trim(body, " 	\n\r"))
 		if len(trimmed) > 0 && trimmed[0] == '[' {
 			var batch []json.RawMessage
 			if err := json.Unmarshal(trimmed, &batch); err != nil {
 				// Not a valid batch — deliver as-is
-				t.deliverMessage(json.RawMessage(trimmed))
+				t.deliverMessage(upstreamMessage{raw: trimmed})
 				return nil
 			}
 			for _, item := range batch {
-				t.deliverMessage(item)
+				t.deliverMessage(upstreamMessage{raw: item})
 			}
 			return nil
 		}
 
-		t.deliverMessage(json.RawMessage(trimmed))
+		t.deliverMessage(upstreamMessage{raw: trimmed, complete: complete})
 		return nil
 
 	default:
 		// Unknown content type — try to read as JSON
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+		body, complete, _ := readUpstreamJSONBody(resp.Body, resp.ContentLength)
 		if len(body) > 0 {
-			t.deliverMessage(json.RawMessage(body))
+			t.deliverMessage(upstreamMessage{raw: body, complete: complete})
 		}
 		return nil
 	}
 }
 
+func readUpstreamJSONBody(r io.Reader, contentLength int64) (body []byte, complete bool, err error) {
+	body, err = io.ReadAll(io.LimitReader(r, upstreamReplyLimit))
+	// At the cap, the limited read cannot distinguish EOF from a paused
+	// or larger reply. Use framing evidence without waiting for another byte.
+	return body, err == nil && (len(body) < upstreamReplyLimit || contentLength == upstreamReplyLimit), err
+}
+
 // readSSEStream parses an SSE stream body and delivers messages to the inbox.
 func (t *StreamableHTTPTransport) readSSEStream(body io.Reader) error {
 	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), upstreamReplyLimit)
+	var frame upstreamSSEFrame
+	scanner.Split(frame.split)
 
 	var eventType string
 	var dataLines []string
@@ -297,9 +314,10 @@ func (t *StreamableHTTPTransport) readSSEStream(body io.Reader) error {
 
 		if line == "" {
 			// End of event
+			complete := frame.end()
 			if len(dataLines) > 0 {
 				data := strings.Join(dataLines, "\n")
-				t.handleStreamEvent(eventType, data)
+				t.handleStreamEvent(eventType, data, complete)
 				eventType = ""
 				dataLines = nil
 			}
@@ -309,7 +327,7 @@ func (t *StreamableHTTPTransport) readSSEStream(body io.Reader) error {
 		if strings.HasPrefix(line, "event:") {
 			eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		} else if strings.HasPrefix(line, "data:") {
-			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+			dataLines = append(dataLines, frame.data(line))
 		} else if strings.HasPrefix(line, ":") {
 			// Comment / keep-alive
 			continue
@@ -319,7 +337,7 @@ func (t *StreamableHTTPTransport) readSSEStream(body io.Reader) error {
 	// Flush any remaining event
 	if len(dataLines) > 0 {
 		data := strings.Join(dataLines, "\n")
-		t.handleStreamEvent(eventType, data)
+		t.handleStreamEvent(eventType, data, false)
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -331,14 +349,14 @@ func (t *StreamableHTTPTransport) readSSEStream(body io.Reader) error {
 	return io.EOF
 }
 
-func (t *StreamableHTTPTransport) handleStreamEvent(eventType, data string) {
+func (t *StreamableHTTPTransport) handleStreamEvent(eventType, data string, complete bool) {
 	if data == "" {
 		return
 	}
 
 	switch eventType {
 	case "message", "":
-		t.deliverMessage(json.RawMessage(data))
+		t.deliverMessage(upstreamMessage{raw: json.RawMessage(data), complete: complete})
 	default:
 		if t.redact {
 			log.Debug().Msg("streamable HTTP: unknown SSE event")
@@ -349,7 +367,7 @@ func (t *StreamableHTTPTransport) handleStreamEvent(eventType, data string) {
 	}
 }
 
-func (t *StreamableHTTPTransport) deliverMessage(msg json.RawMessage) {
+func (t *StreamableHTTPTransport) deliverMessage(msg upstreamMessage) {
 	select {
 	case t.inbox <- msg:
 	default:
