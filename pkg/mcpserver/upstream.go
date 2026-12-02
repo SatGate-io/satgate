@@ -548,6 +548,9 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 		// Dispatch response to waiting caller
 		idStr := string(resp.ID)
 		if ch, ok := client.pending.LoadAndDelete(idStr); ok {
+			if resp.Error != nil {
+				resp.UpstreamErrorOnlyV2 = upstreamErrorOnlyV2(msg)
+			}
 			ch.(chan *Response) <- resp
 		} else {
 			if m.redacting() {
@@ -557,6 +560,27 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 			}
 		}
 	}
+}
+
+// Unlike decoding into a struct, decoding into a map preserves member case.
+// Use it only for provenance; do not change the response or dispatch errors.
+func upstreamErrorOnlyV2(msg json.RawMessage) bool {
+	var members map[string]json.RawMessage
+	if json.Unmarshal(msg, &members) != nil || members["error"] == nil {
+		return false
+	}
+	var version string
+	if json.Unmarshal(members["jsonrpc"], &version) != nil || version != "2.0" {
+		return false
+	}
+	for name := range members {
+		if strings.EqualFold(name, "result") ||
+			(name != "jsonrpc" && strings.EqualFold(name, "jsonrpc")) ||
+			(name != "error" && strings.EqualFold(name, "error")) {
+			return false
+		}
+	}
+	return true
 }
 
 // reconnect replaces client's dead transport with a new client, trying up to
