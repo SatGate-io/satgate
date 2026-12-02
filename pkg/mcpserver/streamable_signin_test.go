@@ -150,9 +150,11 @@ func TestStreamableSignInAfterInitialize(t *testing.T) {
 					}
 				})
 			} else {
-				s.expireStreamableSession(idle)
-				status, hdr, body := call.send(t, h, idle, bearer)
-				assertStreamSignInResult(t, call, idle, status, hdr, body)
+				synctest.Test(t, func(t *testing.T) {
+					s.expireStreamableSession(idle)
+					status, hdr, body := call.send(t, h, idle, bearer)
+					assertStreamSignInResult(t, call, idle, status, hdr, body)
+				})
 			}
 			status, hdr, body := call.send(t, h, sid, bearer)
 			assertStreamSignInResult(t, call, sid, status, hdr, body)
