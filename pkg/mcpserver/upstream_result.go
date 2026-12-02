@@ -5,12 +5,13 @@ import (
 	"encoding/binary"
 	"hash/maphash"
 	"sort"
+	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
 )
 
-// upstreamResultEnvelope inspects only outer names. ParseMessage has already
-// validated the JSON and decoded the version. Batches are not passed here with
+// upstreamResultEnvelope inspects outer names and the exact version member.
+// ParseMessage has already validated the JSON. Batches are not passed here with
 // completeness evidence, even if an item in the batch is an object. The
 // caller owns msg and must not use it after this check (see uniqueWideReply).
 func upstreamResultEnvelope(msg []byte) bool {
@@ -35,16 +36,26 @@ func upstreamResultEnvelope(msg []byte) bool {
 	for pos := first; msg[pos] != '}'; {
 		end := endUpstreamString(msg[pos:])
 		key := replyName(msg[pos+1 : pos+end-1])
-		switch {
-		case equalReplyNames(key, replyName("jsonrpc"), false):
+		field, exact := responseReplyField(key)
+		switch field {
+		case "jsonrpc":
+			colon := bytes.TrimLeft(msg[pos+end:], space)
+			value := bytes.TrimLeft(colon[1:], space)
+			if !exact || value[0] != '"' || !equalReplyNames(replyNameAt(value), replyName("2.0"), false) {
+				return false
+			}
 			version = true
-		case equalReplyNames(key, replyName("result"), false):
+		case "result":
+			if !exact {
+				return false
+			}
 			result = true
-		case equalReplyNames(key, replyName("error"), true):
+		case "error":
 			return false
-		case equalReplyNames(key, replyName("reſult"), true):
-			// encoding/json can bind this Unicode alias to Response.Result.
-			return false
+		case "id":
+			if !exact {
+				return false
+			}
 		}
 		if wide {
 			pos = nextReplyMember(msg, pos, end)
@@ -153,6 +164,60 @@ func nextReplyMember(msg []byte, pos, keyEnd int) int {
 type replyName []byte
 
 func replyNameAt(b []byte) replyName { return replyName(b[1 : endUpstreamString(b)-1]) }
+
+// responseReplyField matches the four JSON fields of Response as encoding/json
+// does, without materializing the decoded or folded name. The separate ASCII
+// fold below retains the duplicate-name rule for the whole envelope.
+func responseReplyField(name replyName) (field string, exact bool) {
+	if len(name) == 0 {
+		return "", false
+	}
+	r, rest := name.next()
+	switch foldJSONNameRune(r) {
+	case 'J':
+		field = "jsonrpc"
+	case 'I':
+		field = "id"
+	case 'R':
+		field = "result"
+	case 'E':
+		field = "error"
+	default:
+		return "", false
+	}
+	exact = r == rune(field[0])
+	for i := 1; i < len(field); i++ {
+		if len(rest) == 0 {
+			return "", false
+		}
+		r, rest = rest.next()
+		if foldJSONNameRune(r) != rune(field[i]-('a'-'A')) {
+			return "", false
+		}
+		exact = exact && r == rune(field[i])
+	}
+	if len(rest) != 0 {
+		return "", false
+	}
+	return field, exact
+}
+
+// Use the same representative of each SimpleFold orbit as encoding/json.
+func foldJSONNameRune(r rune) rune {
+	if r < utf8.RuneSelf {
+		if 'a' <= r && r <= 'z' {
+			return r - ('a' - 'A')
+		}
+		return r
+	}
+	for {
+		next := unicode.SimpleFold(r)
+		if next <= r {
+			return next
+		}
+		r = next
+	}
+}
 
 func foldReplyName(r rune) rune {
 	if 'A' <= r && r <= 'Z' {

@@ -44,7 +44,7 @@ func resultReplyFixtures(path string) []resultReplyFixture {
 		const capBytes = 10 * 1024 * 1024
 		atCap := start + strings.Repeat("x", capBytes-len(start)-len(end)) + end
 		return append(cases,
-			resultReplyFixture{name: "at-cap", body: atCap, result: true},
+			resultReplyFixture{name: "at-cap", body: atCap},
 			resultReplyFixture{name: "over-cap", body: atCap + "!"},
 			resultReplyFixture{name: "batch", body: "[" + exact + "]"},
 			resultReplyFixture{name: "non-json-whitespace", body: "\u00a0" + exact},

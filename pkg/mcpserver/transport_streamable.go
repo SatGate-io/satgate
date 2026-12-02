@@ -247,7 +247,7 @@ func (t *StreamableHTTPTransport) WriteMessage(ctx context.Context, msg json.Raw
 	case strings.HasPrefix(ct, "application/json"):
 		// Single JSON response
 		defer resp.Body.Close()
-		body, complete, err := readUpstreamJSONBody(resp.Body)
+		body, complete, err := readUpstreamJSONBody(resp.Body, resp.ContentLength)
 		if err != nil {
 			if t.redact {
 				// A chunked-body or framing error quotes upstream bytes.
@@ -280,7 +280,7 @@ func (t *StreamableHTTPTransport) WriteMessage(ctx context.Context, msg json.Raw
 	default:
 		// Unknown content type — try to read as JSON
 		defer resp.Body.Close()
-		body, complete, _ := readUpstreamJSONBody(resp.Body)
+		body, complete, _ := readUpstreamJSONBody(resp.Body, resp.ContentLength)
 		if len(body) > 0 {
 			t.deliverMessage(upstreamMessage{raw: body, complete: complete})
 		}
@@ -288,16 +288,11 @@ func (t *StreamableHTTPTransport) WriteMessage(ctx context.Context, msg json.Raw
 	}
 }
 
-func readUpstreamJSONBody(r io.Reader) (body []byte, complete bool, err error) {
+func readUpstreamJSONBody(r io.Reader, contentLength int64) (body []byte, complete bool, err error) {
 	body, err = io.ReadAll(io.LimitReader(r, upstreamReplyLimit))
-	if err != nil || len(body) < upstreamReplyLimit {
-		return body, err == nil, err
-	}
-	// Only the extra byte (or proof of EOF) is new. Errors beyond the old
-	// delivery boundary do not change the bytes or error the caller sees.
-	var sentinel [1]byte
-	n, probeErr := io.ReadFull(r, sentinel[:])
-	return body, n == 0 && probeErr == io.EOF, nil
+	// At the cap, the limited read cannot distinguish EOF from a paused
+	// or larger reply. Use framing evidence without waiting for another byte.
+	return body, err == nil && (len(body) < upstreamReplyLimit || contentLength == upstreamReplyLimit), err
 }
 
 // readSSEStream parses an SSE stream body and delivers messages to the inbox.

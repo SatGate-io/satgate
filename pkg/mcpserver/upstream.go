@@ -555,7 +555,7 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 				resp.UpstreamErrorOnlyV2 = resp.JSONRPC == "2.0" && upstreamErrorOnlyV2(msg)
 			}
 			resp.UpstreamResultOnlyV2 = incoming.complete && resp.Error == nil &&
-				resp.JSONRPC == "2.0" && upstreamResultEnvelope(msg)
+				upstreamResultEnvelope(msg)
 			ch.(chan *Response) <- resp
 		} else {
 			if m.redacting() {
