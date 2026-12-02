@@ -58,6 +58,19 @@ class BundleV2(unittest.TestCase):
                     self.assertIs(verdict['valid'], status == 'verified')
                     self.assertEqual(verdict['reason_codes'], [reason])
 
+    def test_v2_signed_hour_24_schema_invalid_all_copies(self):
+        bundle, pins, _ = seed_bundle()
+        # Use the previous day's hour 24 so normalization would keep the records in range.
+        bundle['manifest']['range']['from'] = '2026-11-15T24:00:00Z'
+        sign(bundle)
+        for name in sorted(V2_PACK_READERS):
+            with self.subTest(reader=name):
+                reader = load_pack(PACK_READERS[name], 'hour_24_bundle')
+                verdict = reader.verify_pack(bundle, jwks=pins, now=self.data['now'])
+                self.assertEqual(verdict['status'], 'invalid')
+                self.assertIs(verdict['valid'], False)
+                self.assertEqual(verdict['reason_codes'], ['v2_schema_invalid'])
+
     def test_reference_vectors(self):
         with patch('socket.socket.connect', side_effect=AssertionError('network_forbidden')):
             for case in self.data['vectors']:

@@ -90,6 +90,9 @@ def digest(raw):
 def timestamp(value):
     require(isinstance(value, str) and re.fullmatch(
         r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z', value) is not None)
+    # Python 3.14 accepts 24:00:00; older readers reject hour 24.
+    if value[11:13] == '24':
+        raise ValueError
     seconds, _, fraction = value[:-1].partition('.')
     # Keep v1's microsecond normalization for Python 3.9/3.10.
     fraction = fraction[:6].ljust(6, '0')
