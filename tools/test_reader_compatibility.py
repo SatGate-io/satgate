@@ -44,7 +44,7 @@ RECORD_READERS = {name: path.with_name('verify_receipt_record.py')
 # These digest pins are independent of each release's editable manifest.
 IMMUTABLE_BUNDLE_MANIFESTS = {
     'unavailable-check-v1': '96f4c6353961c3f1f9c2e01aa548497d22171592b801b04920281443528d48b0',
-    'receipt-bundle-v2': 'e66c2b85c6aa2d351953f5f6262078788865ca171fada4dd273587181ed3b3b7',
+    'receipt-bundle-v2': '5793c721e2afd36a5bdf18aa85884a6a1b8d45aa9169543a3eb037a892416077',
 }
 PIN_HASHES = {
     'tools/verify_evidence_pack.py': '251369698bd2461a65f4624bdc0f0759091c2271b56f8096d5e47e2837b13575',

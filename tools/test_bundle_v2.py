@@ -9,8 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_reader_compatibility import PACK_READERS, RECORD_READERS, load_pack
-from tests.generate_bundle_v2 import corpus, seed_bundle
+from test_reader_compatibility import PACK_READERS, RECORD_READERS, V2_PACK_READERS, load_pack
+from tests.generate_bundle_v2 import corpus, replace, seed_bundle, sign
+from tests.generate_decision_v2 import sign as sign_decision
+from tests.generate_observation_v2 import result_commitment, sign as sign_observation
 
 
 class BundleV2(unittest.TestCase):
@@ -24,6 +26,37 @@ class BundleV2(unittest.TestCase):
         result = self.module.verify_pack(bundle, jwks=pins, now=self.data['now'])
         self.assertTrue(result['valid'], result)
         self.assertEqual(result['status'], 'verified')
+
+    def test_v2_bundle_short_fraction_wire(self):
+        bundle, pins, (decision, _, observation, result) = seed_bundle()
+        manifest = bundle['manifest']
+        manifest['range']['from'] = '2026-11-16T10:00:00.1Z'
+        manifest['generated_at'] = '2026-11-16T12:00:00.12Z'
+        old_hash = decision['receipt_hash']
+        decision['issued_at'] = '2026-11-16T11:00:00.1234Z'
+        sign_decision(decision)
+        manifest['outcomes'][decision['receipt_hash']] = manifest['outcomes'].pop(old_hash)
+        observation['observed_at'] = '2026-11-16T11:01:00.12345Z'
+        for record in (observation, result):
+            record['decision_receipt_hash'] = decision['receipt_hash']
+        observation['result_commitment']['digest'] = result_commitment(result)
+        replace(bundle, 0, decision)
+        replace(bundle, 1, sign_observation(observation), result)
+
+        # An in-range change to the signed manifest is still a hash mismatch.
+        tampered = json.loads(json.dumps(bundle))
+        tampered['manifest']['generated_at'] = '2026-11-16T12:00:00.13Z'
+        for name in sorted(V2_PACK_READERS):
+            with self.subTest(reader=name):
+                reader = load_pack(PACK_READERS[name], 'short_fraction_bundle')
+                for artifact, status, reason in (
+                    (bundle, 'verified', 'v2_bundle_verified'),
+                    (tampered, 'invalid', 'v2_hash_mismatch'),
+                ):
+                    verdict = reader.verify_pack(artifact, jwks=pins, now=self.data['now'])
+                    self.assertEqual(verdict['status'], status)
+                    self.assertIs(verdict['valid'], status == 'verified')
+                    self.assertEqual(verdict['reason_codes'], [reason])
 
     def test_reference_vectors(self):
         with patch('socket.socket.connect', side_effect=AssertionError('network_forbidden')):

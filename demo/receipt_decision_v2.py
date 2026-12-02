@@ -90,7 +90,10 @@ def digest(raw):
 def timestamp(value):
     require(isinstance(value, str) and re.fullmatch(
         r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z', value) is not None)
-    return datetime.fromisoformat(value[:-1] + '+00:00')
+    seconds, _, fraction = value[:-1].partition('.')
+    # Keep v1's microsecond normalization for Python 3.9/3.10.
+    fraction = fraction[:6].ljust(6, '0')
+    return datetime.fromisoformat(f'{seconds}.{fraction}+00:00')
 
 
 def schema(receipt, now):
