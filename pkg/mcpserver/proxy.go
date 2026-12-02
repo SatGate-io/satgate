@@ -1580,7 +1580,11 @@ func (p *Proxy) argumentDeniedResponse(ctx context.Context, req *Request, tokenI
 	// the caller only (message and data); the signed receipt below is built
 	// from detail and never sees it.
 	if denied.Allowed != "" {
-		message += ": " + denied.Allowed
+		if denied.RecipientFailure {
+			message = denied.Allowed
+		} else {
+			message += ": " + denied.Allowed
+		}
 		data["allowed"] = denied.Allowed
 	}
 	// The signed receipt says this was an argument-rule refusal and which
