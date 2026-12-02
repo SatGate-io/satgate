@@ -42,6 +42,17 @@ func TestRecipientOwnerLinesRound2(t *testing.T) {
 		{"recipient-alternative-last", rule(noCC + "," + noTo + "," + to), []string{
 			"send_email: allowed only when cc is not sent; or when to is limited to your recipient list.",
 		}},
+		// A recipient shape that also needs another condition does not cover the
+		// field being left out, so the not-sent alternative stays on the line.
+		{"conditional-recipient-keeps-absence", rule(noCC + `,{"cc":{"recipient_one_of":["ada@example.test"]},"subject":{"one_of":["weekly"]}}`), []string{
+			"send_email: allowed only when cc is not sent; or when subject is weekly and cc is limited to your recipient list.",
+		}},
+		{"absence-with-second-condition-kept", rule(bcc + `,{"bcc":{"absent":true},"subject":{"one_of":["weekly"]}}`), []string{
+			"send_email: allowed only when bcc is limited to your recipient list; or when bcc is not sent and subject is weekly.",
+		}},
+		{"plain-recipient-covers-absence", rule(noCC + "," + cc + `,{"cc":{"recipient_one_of":["ada@example.test"]},"subject":{"one_of":["weekly"]}}`), []string{
+			"send_email: allowed only when cc is limited to your recipient list; or when subject is weekly and cc is limited to your recipient list.",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rules := recipientRules(t, tc.rules)

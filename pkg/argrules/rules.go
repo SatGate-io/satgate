@@ -779,14 +779,16 @@ func describeRules(rules []Rule, clause func(Condition) string, owner bool) []st
 }
 
 // ownerDescriptionShapes leaves out redundant absence alternatives for the
-// owner summary only. An absent field sends to no one. Do not edit the rules.
+// owner summary only. An absent field sends to no one, so "{field} is not
+// sent" adds nothing beside a shape that requires only that field's recipient
+// list. A recipient shape with any other condition does not cover absence:
+// leaving the field out does not make the other condition hold. Do not edit
+// the rules.
 func ownerDescriptionShapes(shapes []Shape) []Shape {
 	recipients := make(map[string]bool)
 	for _, s := range shapes {
-		for _, f := range s.Fields {
-			if f.RecipientOneOf != nil {
-				recipients[f.Field] = true
-			}
+		if len(s.Fields) == 1 && s.Fields[0].RecipientOneOf != nil {
+			recipients[s.Fields[0].Field] = true
 		}
 	}
 	if len(recipients) == 0 {
