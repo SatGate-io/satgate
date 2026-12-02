@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -134,12 +135,14 @@ func TestStreamableHTTPExpiredSession(t *testing.T) {
 		t.Fatalf("handler type %T", handler)
 	}
 	_ = proxy
-	proxyServer.expireStreamableSession(sid)
 
-	status, _, body := streamablePostHandler(t, handler, "/mcp", sid, "", toolCallBody(2, "echo"))
-	if status != http.StatusNotFound {
-		t.Fatalf("expired session status=%d body=%s", status, body)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		proxyServer.expireStreamableSession(sid)
+		status, _, body := streamablePostHandler(t, handler, "/mcp", sid, "", toolCallBody(2, "echo"))
+		if status != http.StatusNotFound {
+			t.Fatalf("expired session status=%d body=%s", status, body)
+		}
+	})
 }
 
 func TestStreamableHTTPDeleteTerminatesSession(t *testing.T) {

@@ -1505,6 +1505,9 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 		// an approval id, every limit the call counted against). Refusals
 		// carry their own detail, and never this list.
 		decision.ControlWindow, decision.ControlLimit = d.Window, d.Limit
+		if d.Limit != "" {
+			decision.ControlSpendUnit, decision.ControlSpendCounts = d.SpendUnit, d.SpendCounts
+		}
 		decision.ControlWindowTotal, decision.ApprovalID = d.WindowTotal, d.ApprovalID
 		decision.ControlShared, decision.ControlSymbol = d.Shared, d.Symbol
 		decision.ControlLimits = d.Limits

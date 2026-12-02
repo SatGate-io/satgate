@@ -86,6 +86,8 @@ type GateReceiptDetail struct {
 	ArgumentField string // the rule field concerned
 	Window        string // "day" or "week"
 	Limit         string // the owner's maximum, as written
+	SpendUnit     string // known unit of Limit
+	SpendCounts   string // policy field counted by Limit
 	WindowTotal   string // total in the window after this call (allowed only)
 	ApprovalID    string // the approval concerned
 
@@ -106,6 +108,8 @@ type GateReceiptDetail struct {
 
 // GateLimitReceipt is one limit a call counted against.
 type GateLimitReceipt struct {
+	Unit        string `json:"unit,omitempty"`
+	Counts      string `json:"counts,omitempty"`
 	Window      string `json:"window,omitempty"`       // "day" or "week"
 	Limit       string `json:"limit,omitempty"`        // the owner's maximum, as written
 	WindowTotal string `json:"window_total,omitempty"` // that limit's total after this call
@@ -357,11 +361,17 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 	if len(limits) == 0 {
 		limits = b.Limits
 	}
+	unit, counts := a.SpendUnit, a.SpendCounts
+	if a.Limit == "" {
+		unit, counts = b.SpendUnit, b.SpendCounts
+	}
 	return GateReceiptDetail{
 		DenialCode:    pick(a.DenialCode, b.DenialCode),
 		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
 		Window:        pick(a.Window, b.Window),
 		Limit:         pick(a.Limit, b.Limit),
+		SpendUnit:     unit,
+		SpendCounts:   counts,
 		WindowTotal:   pick(a.WindowTotal, b.WindowTotal),
 		ApprovalID:    pick(a.ApprovalID, b.ApprovalID),
 		Shared:        a.Shared || b.Shared,
