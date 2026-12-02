@@ -744,13 +744,28 @@ func Describe(rules []Rule) []string {
 func describeRules(rules []Rule, clause func(Condition) string, owner bool) []string {
 	var out []string
 	for _, r := range rules {
+		shapes := r.Shapes
+		if owner {
+			shapes = ownerDescriptionShapes(shapes)
+		}
 		var alts []string
 		var end string
-		for _, s := range r.Shapes {
-			var parts []string
+		for i, s := range shapes {
+			var parts, recipients []string
 			for _, f := range s.Fields {
 				text := clause(f)
 				if owner && f.RecipientOneOf != nil {
+					recipients = append(recipients, text)
+				} else {
+					parts = append(parts, text)
+				}
+			}
+			for j, text := range recipients {
+				// The final clause can keep its own period; otherwise the
+				// frame supplies punctuation between clauses and at the end.
+				if i == len(shapes)-1 && j == len(recipients)-1 {
+					end = ""
+				} else {
 					text = strings.TrimSuffix(text, ".")
 					end = "."
 				}
@@ -761,6 +776,30 @@ func describeRules(rules []Rule, clause func(Condition) string, owner bool) []st
 		out = append(out, fmt.Sprintf("%s: allowed only when %s%s", r.Tool, strings.Join(alts, "; or when "), end))
 	}
 	return out
+}
+
+// ownerDescriptionShapes leaves out redundant absence alternatives for the
+// owner summary only. An absent field sends to no one. Do not edit the rules.
+func ownerDescriptionShapes(shapes []Shape) []Shape {
+	recipients := make(map[string]bool)
+	for _, s := range shapes {
+		for _, f := range s.Fields {
+			if f.RecipientOneOf != nil {
+				recipients[f.Field] = true
+			}
+		}
+	}
+	if len(recipients) == 0 {
+		return shapes
+	}
+	var visible []Shape
+	for _, s := range shapes {
+		if len(s.Fields) == 1 && s.Fields[0].Absent && recipients[s.Fields[0].Field] {
+			continue
+		}
+		visible = append(visible, s)
+	}
+	return visible
 }
 
 func describeCondition(f Condition) string {

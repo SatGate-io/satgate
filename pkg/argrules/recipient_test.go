@@ -290,7 +290,7 @@ func TestRecipientListWording(t *testing.T) {
 	}
 	if got := Describe(rules); !slices.Equal(got, []string{
 		"send-email: allowed only when to is limited to your recipient list.",
-		"send-email: allowed only when cc is limited to your recipient list; or when cc is not sent.",
+		"send-email: allowed only when cc is limited to your recipient list.",
 	}) {
 		t.Error("owner summary differs from approved wording")
 	}
