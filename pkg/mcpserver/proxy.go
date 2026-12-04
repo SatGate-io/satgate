@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,8 +73,9 @@ type Proxy struct {
 	toolsListEnricher ToolsListEnricher // optional, enriches tools/list with cost metadata
 	taskTracker       *TaskTracker      // MCP task-level cost aggregation (SEP-1686)
 	gate              CallGate          // optional, stateful checks per tools/call (see call_gate.go)
-	tokenID           string            // default session token (from config or first auth)
-	rootToken         string            // auto-minted root token (for delegation demos)
+	argRuleOptions    argrules.CheckOptions
+	tokenID           string // default session token (from config or first auth)
+	rootToken         string // auto-minted root token (for delegation demos)
 
 	// healthDetail adds a note to /health (SetHealthDetail).
 	healthDetail func() string
@@ -110,6 +112,13 @@ type ResponseGuard func(ctx context.Context, req *Request, handle func(ctx conte
 
 // SetResponseGuard installs g. Call it before the proxy serves requests.
 func (p *Proxy) SetResponseGuard(g ResponseGuard) { p.guard = g }
+
+// SetHeldOneOf treats plain value-list conditions on the exact tool and field
+// pairs as met. Call it before the proxy serves requests. Nil or empty pairs
+// enforce all conditions as written, which is the default.
+func (p *Proxy) SetHeldOneOf(pairs []argrules.ToolField) {
+	p.argRuleOptions.HeldOneOf = slices.Clone(pairs)
+}
 
 // SetDispatchRecorder sets the recorder on the proxy's upstream manager.
 func (p *Proxy) SetDispatchRecorder(r DispatchRecorder) { p.upstream.SetDispatchRecorder(r) }
@@ -926,7 +935,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// budget, events or any upstream call, so a refusal charges nothing and
 	// never reaches the upstream. Every path to an upstream tools/call goes
 	// through this function.
-	if denied := tokenInfo.CheckToolArguments(tc.Name, req.Params); denied != nil {
+	if denied := tokenInfo.checkToolArguments(tc.Name, req.Params, p.argRuleOptions); denied != nil {
 		return p.argumentDeniedResponse(ctx, req, tokenInfo, tc.Name, denied), nil
 	}
 
