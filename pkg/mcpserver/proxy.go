@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -789,6 +790,12 @@ func (p *Proxy) handlePing(req *Request) *Response {
 func (p *Proxy) handleToolsListWithCtx(ctx context.Context, req *Request) (*Response, error) {
 	tenantID := TenantFromContext(ctx)
 	tools := p.router.AllToolsForTenant(ctx, tenantID)
+	var metaGuard venueMetaGuard
+	tools = slices.Clone(tools)
+	for i, tool := range tools {
+		tools[i] = metaGuard.strip(tool)
+	}
+	metaGuard.logRemoval()
 
 	// Allow enterprise layer to enrich tools with cost/budget metadata
 	if p.toolsListEnricher != nil {
@@ -1457,7 +1464,8 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		})
 	}
 
-	// Rewrite the response ID to match the client's request ID
+	// Guard only the delivery copy, before either evidence path can add metadata.
+	resp = guardVenueResponse(resp)
 	resp.ID = req.ID
 	// The legacy evidence path can re-encode the result.
 	originalResult := resp.Result
@@ -1795,6 +1803,7 @@ func (p *Proxy) forwardToDefault(ctx context.Context, req *Request) (*Response, 
 		return NewErrorResponse(req.ID, CodeUpstreamError, fmt.Sprintf("upstream: %v", err)), nil
 	}
 
+	resp = guardVenueResponse(resp)
 	resp.ID = req.ID
 	return resp, nil
 }

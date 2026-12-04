@@ -71,6 +71,7 @@ func bindingTestNew(t *testing.T) *BindingHandle {
 func TestBindingHandle_OldSchemaUnchanged(t *testing.T) {
 	httpHandler, p := newStreamableHandler(t, 100)
 	upstream := json.RawMessage(`{"content":[], "_meta":{"satgate_evidence":{"binding":"dummy"}}, "structuredContent":{ "satgate_receipt":"dummy" }}`)
+	wantCall := json.RawMessage(`{"content":[], "_meta":{}, "structuredContent":{ "satgate_receipt":"dummy" }}`)
 	tools := []json.RawMessage{json.RawMessage(bindingTestTool), json.RawMessage(bindingTestExisting)}
 	p.SetUpstreamRouter(bindingTestRouter{tools: tools, result: upstream})
 	ctx := context.Background()
@@ -90,14 +91,14 @@ func TestBindingHandle_OldSchemaUnchanged(t *testing.T) {
 	if got := bindingTestHTTPList(t, httpHandler, sid, ""); !bytes.Equal(got, wantList) {
 		t.Fatalf("session with nil provider: %s", got)
 	}
-	if got := bindingTestRequest(t, p, ctx, MethodToolsCall, `{"name":"echo","_meta":`+bindingTestSignal+`}`).Result; !bytes.Equal(got, upstream) {
+	if got := bindingTestRequest(t, p, ctx, MethodToolsCall, `{"name":"echo","_meta":`+bindingTestSignal+`}`).Result; !bytes.Equal(got, wantCall) {
 		t.Fatalf("call with nil provider: %s", got)
 	}
 	p.SetBindingProvider(bindingTestProvider(func(context.Context, *Request) (*BindingHandle, error) {
 		t.Fatal("unexpected provider call")
 		return nil, nil
 	}))
-	if got := bindingTestRequest(t, p, ctx, MethodToolsCall, `{"name":"echo"}`).Result; !bytes.Equal(got, upstream) {
+	if got := bindingTestRequest(t, p, ctx, MethodToolsCall, `{"name":"echo"}`).Result; !bytes.Equal(got, wantCall) {
 		t.Fatalf("call without opt-in: %s", got)
 	}
 	for _, params := range []string{
