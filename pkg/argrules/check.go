@@ -6,12 +6,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
 
 // DenialCode is the stable denial code for a call refused by argument rules.
 const DenialCode = "TOOL_ARGUMENT_DENIED"
+
+// ToolField names one tool and one field, both matched exactly.
+type ToolField struct {
+	Tool  string
+	Field string
+}
+
+// CheckOptions controls argument-rule evaluation for a trusted host. Its zero
+// value enforces every condition as written.
+type CheckOptions struct {
+	// HeldOneOf treats plain one_of conditions on these pairs as satisfied.
+	// It does not change validation, rule documents, or the call arguments.
+	HeldOneOf []ToolField
+}
 
 // Check applies rules to a tools/call. params is the exact params object the
 // upstream will receive. It returns nil when the call may go on: either no
@@ -25,6 +40,11 @@ const DenialCode = "TOOL_ARGUMENT_DENIED"
 // so the values checked here are the values the upstream reads. Nothing is
 // rewritten.
 func Check(rules []Rule, toolName string, params json.RawMessage) *Denial {
+	return CheckWithOptions(rules, toolName, params, CheckOptions{})
+}
+
+// CheckWithOptions is Check with an explicit, host-supplied condition option.
+func CheckWithOptions(rules []Rule, toolName string, params json.RawMessage, opts CheckOptions) *Denial {
 	if len(rules) == 0 {
 		return nil
 	}
@@ -94,7 +114,7 @@ func Check(rules []Rule, toolName string, params json.RawMessage) *Denial {
 		if rule.Tool != toolName {
 			continue
 		}
-		if d := rule.check(args); d != nil {
+		if d := rule.check(args, opts.HeldOneOf...); d != nil {
 			return d
 		}
 	}
@@ -143,7 +163,7 @@ func skipJSONValue(dec *json.Decoder) error {
 // on the same field.
 // The pass/deny verdict depends only on whether some shape has no failing
 // condition; the count only picks which field is reported.
-func (r Rule) check(args map[string]json.RawMessage) *Denial {
+func (r Rule) check(args map[string]json.RawMessage, heldOneOf ...ToolField) *Denial {
 	var best *Denial
 	bestHeld := -1
 	bestAbsent := false
@@ -153,6 +173,10 @@ func (r Rule) check(args map[string]json.RawMessage) *Denial {
 		var allowed string
 		var recipientFailure, absentFailure bool
 		for _, cond := range shape.Fields {
+			if len(heldOneOf) != 0 && cond.isPlainOneOf() && slices.Contains(heldOneOf, ToolField{Tool: r.Tool, Field: cond.Field}) {
+				held++
+				continue
+			}
 			if cond.EventOrder != nil {
 				// The event contract cap values the whole call with the one
 				// function every event control shares.
@@ -212,6 +236,13 @@ func (r Rule) check(args map[string]json.RawMessage) *Denial {
 		best = &Denial{Reason: ReasonNoShape}
 	}
 	return best
+}
+
+func (c Condition) isPlainOneOf() bool {
+	// Parsed conditions carry just one kind. Also reject mixed conditions
+	// here because Check accepts rules constructed by Go callers.
+	return len(c.OneOf) != 0 && !c.ASCIICaseInsensitive && c.RecipientOneOf == nil &&
+		c.Max == nil && c.Min == nil && c.URL == nil && !c.Absent && c.MaxCost == nil && c.EventOrder == nil
 }
 
 func (c Condition) holds(args map[string]json.RawMessage) bool {
