@@ -50,7 +50,7 @@ func TestVenueMetaGuardPreservesOtherJSON(t *testing.T) {
 		{"null", `{"_meta":null}`, `{"_meta":null}`},
 		{"non-object", `{"_meta":[{"satgate_refusal":3}]}`, `{"_meta":[{"satgate_refusal":3}]}`},
 		{"non-prefix and case", `{"_meta":{"satgate":1,"x_satgate_evidence":2,"Satgate_refusal":3}}`, `{"_meta":{"satgate":1,"x_satgate_evidence":2,"Satgate_refusal":3}}`},
-		{"escaped and duplicate", `{"\u005fme\u0074a": { "satgate_":0 ,"s\u0061tgate_refusal":1 , "keep":1e+999 ,"satgate_refusal":2, "second":9},"_meta":{"satgate_evidence":null}}`, `{"\u005fme\u0074a": {"keep":1e+999 , "second":9},"_meta":{}}`},
+		{"escaped and duplicate", `{"\u005fme\u0074a": { "satgate_":0 ,"s\u0061tgate_refusal":1 , "keep":1e+999 ,"satgate_refusal":2, "second":9},"_meta":{"satgate_evidence":null}}`, `{"\u005fme\u0074a": {  "keep":1e+999 , "second":9},"_meta":{}}`},
 		{"nested wire content", `{"content":[{"text":"_meta is ordinary text","_meta":{"satgate_future":true}}]}`, `{"content":[{"text":"_meta is ordinary text","_meta":{}}]}`},
 		{"large", `{"_meta":{"keep":"` + large + `","satgate_evidence":"` + large + `"},"n":9007199254740993}`, `{"_meta":{"keep":"` + large + `"},"n":9007199254740993}`},
 	} {

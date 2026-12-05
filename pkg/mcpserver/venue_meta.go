@@ -116,8 +116,7 @@ func (s *venueMetaScan) meta() error {
 	if _, err := s.d.Token(); err != nil {
 		return err
 	}
-	open := int(s.d.InputOffset())
-	kept, leading := false, false
+	var lastKeptSeparator, keptCuts, keptBytes int
 	for s.d.More() {
 		before := int(s.d.InputOffset())
 		key, err := s.d.Token()
@@ -127,25 +126,28 @@ func (s *venueMetaScan) meta() error {
 		if err := s.d.Decode(&size); err != nil {
 			return err
 		}
-		if name := key.(string); strings.HasPrefix(name, "satgate_") {
-			if s.guard.keys == nil {
-				s.guard.keys = make(map[string]struct{})
-			}
-			s.guard.keys[name] = struct{}{}
-			if kept {
-				s.cut(before, int(s.d.InputOffset())) // include the preceding comma
-			} else {
-				leading = true
-			}
-		} else if !kept {
-			if leading {
-				s.cut(open, s.memberStart(before)) // include the comma before the first retained key
-			}
-			kept = true
+		end := int(s.d.InputOffset())
+		after := s.skipSpace(end)
+		name := key.(string)
+		if !strings.HasPrefix(name, "satgate_") {
+			lastKeptSeparator, keptCuts, keptBytes = after, len(s.cuts), s.removed
+			continue
 		}
-	}
-	if leading && !kept {
-		s.cut(open, int(s.d.InputOffset()))
+		if s.guard.keys == nil {
+			s.guard.keys = make(map[string]struct{})
+		}
+		s.guard.keys[name] = struct{}{}
+		switch {
+		case after < len(s.raw) && s.raw[after] == ',':
+			s.cut(s.memberStart(before), after+1)
+		case lastKeptSeparator != 0:
+			// Reaching the end in a removed run leaves its first comma
+			// behind. Replace the run's cuts with one cut from that comma.
+			s.cuts, s.removed = s.cuts[:keptCuts], keptBytes
+			s.cut(lastKeptSeparator, end)
+		default:
+			s.cut(s.memberStart(before), end)
+		}
 	}
 	_, err := s.d.Token()
 	return err
@@ -157,9 +159,17 @@ func (s *venueMetaScan) cut(start, end int) {
 }
 
 func (s *venueMetaScan) memberStart(at int) int {
+	at = s.skipSpace(at)
+	if at < len(s.raw) && (s.raw[at] == ':' || s.raw[at] == ',') {
+		return s.skipSpace(at + 1)
+	}
+	return at
+}
+
+func (s *venueMetaScan) skipSpace(at int) int {
 	for ; at < len(s.raw); at++ {
 		switch s.raw[at] {
-		case ' ', '\t', '\r', '\n', ':', ',':
+		case ' ', '	', '\r', '\n':
 		default:
 			return at
 		}
