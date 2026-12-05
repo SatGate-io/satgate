@@ -23,6 +23,12 @@ type Response struct {
 	ID      json.RawMessage `json:"id,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *RPCError       `json:"error,omitempty"`
+
+	// UpstreamErrorOnlyV2 records the exact envelope spelling, not the error's meaning.
+	// Only the upstream reader sets it; it is not part of the JSON-RPC response.
+	UpstreamErrorOnlyV2 bool `json:"-"`
+	// UpstreamResultOnlyV2 records a complete, unambiguous upstream result envelope.
+	UpstreamResultOnlyV2 bool `json:"-"`
 }
 
 // RPCError is a JSON-RPC 2.0 error object.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -21,6 +22,57 @@ type Transport interface {
 
 	// Close shuts down the transport.
 	Close() error
+}
+
+// upstreamMessage keeps framing evidence with the bytes it describes, without
+// changing the Transport interface. Other transports do not attest completeness.
+type upstreamMessage struct {
+	raw      json.RawMessage
+	complete bool
+}
+
+func readUpstreamMessage(ctx context.Context, t Transport) (upstreamMessage, error) {
+	if reader, ok := t.(interface {
+		readUpstreamMessage(context.Context) (upstreamMessage, error)
+	}); ok {
+		return reader.readUpstreamMessage(ctx)
+	}
+	raw, err := t.ReadMessage(ctx)
+	return upstreamMessage{raw: raw}, err
+}
+
+const upstreamReplyLimit = 10 * 1024 * 1024
+
+// upstreamSSEFrame observes the same tokens that ScanLines delivers. At EOF,
+// ScanLines can turn a bare CR into an empty token; that is not a blank line
+// terminated by LF or CRLF. Preserve delivery but do not attest such frames.
+type upstreamSSEFrame struct {
+	bytes       int
+	terminated  bool
+	nonJSONTrim bool
+}
+
+func (f *upstreamSSEFrame) split(data []byte, atEOF bool) (int, []byte, error) {
+	n, token, err := bufio.ScanLines(data, atEOF)
+	if token != nil {
+		// Saturate for long-running streams without a delimiter.
+		f.bytes = min(f.bytes+n, upstreamReplyLimit+1)
+		f.terminated = n > 0 && data[n-1] == '\n'
+	}
+	return n, token, err
+}
+
+func (f *upstreamSSEFrame) data(line string) string {
+	raw := strings.TrimPrefix(line, "data:")
+	trimmed := strings.TrimSpace(raw)
+	f.nonJSONTrim = f.nonJSONTrim || len(trimmed) != len(strings.Trim(raw, " 	\n\r"))
+	return trimmed
+}
+
+func (f *upstreamSSEFrame) end() bool {
+	complete := f.terminated && f.bytes <= upstreamReplyLimit && !f.nonJSONTrim
+	*f = upstreamSSEFrame{}
+	return complete
 }
 
 // --- stdio transport ---

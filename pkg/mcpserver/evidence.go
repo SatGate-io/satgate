@@ -62,6 +62,8 @@ type MCPDecision struct {
 	// are text the gate chose; none is an argument value the agent sent.
 	ControlWindow      string `json:"control_window,omitempty"`
 	ControlLimit       string `json:"control_limit,omitempty"`
+	ControlSpendUnit   string `json:"spend_unit,omitempty"`
+	ControlSpendCounts string `json:"spend_counts,omitempty"`
 	ControlWindowTotal string `json:"control_window_total,omitempty"`
 	ApprovalID         string `json:"approval_id,omitempty"`
 
