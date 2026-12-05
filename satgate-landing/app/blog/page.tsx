@@ -51,8 +51,8 @@ const posts = [
   },
   {
     slug: 'ai-spend-governance',
-    title: 'AI Spend Governance: Control Usage-Based AI Costs Before They Scale',
-    description: 'Usage-based AI pricing makes cost an operating risk. Learn why enterprises need controls before the request goes through to observe, control, and prove AI agent spend.',
+    title: 'AI Cost Governance: Enforce Budgets Before the Call',
+    description: 'AI cost governance software for agent spend. SatGate enforces the budget before the API call and signs a receipt for each allow or refusal.',
     date: '2026-05-22',
     readTime: '9 min read',
     author: 'SatGate Team',
