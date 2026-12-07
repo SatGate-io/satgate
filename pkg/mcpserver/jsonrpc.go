@@ -27,6 +27,9 @@ type Response struct {
 	// UpstreamErrorOnlyV2 records the exact envelope spelling, not the error's meaning.
 	// Only the upstream reader sets it; it is not part of the JSON-RPC response.
 	UpstreamErrorOnlyV2 bool `json:"-"`
+	// UpstreamErrorOnlyV2Complete attests a complete, unambiguous upstream error-only envelope.
+	// Only the upstream reader sets it; it does not classify the error's meaning.
+	UpstreamErrorOnlyV2Complete bool `json:"-"`
 	// UpstreamResultOnlyV2 records a complete, unambiguous upstream result envelope.
 	UpstreamResultOnlyV2 bool `json:"-"`
 }
