@@ -553,9 +553,10 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 				// With a unique exact version member and no case aliases, the
 				// decoded version necessarily came from that member.
 				resp.UpstreamErrorOnlyV2 = resp.JSONRPC == "2.0" && upstreamErrorOnlyV2(msg)
+				resp.UpstreamErrorOnlyV2Complete = incoming.complete && upstreamReplyEnvelope(msg, "error")
 			}
 			resp.UpstreamResultOnlyV2 = incoming.complete && resp.Error == nil &&
-				upstreamResultEnvelope(msg)
+				upstreamReplyEnvelope(msg, "result")
 			ch.(chan *Response) <- resp
 		} else {
 			if m.redacting() {

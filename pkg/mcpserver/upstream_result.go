@@ -10,11 +10,12 @@ import (
 	"unicode/utf8"
 )
 
-// upstreamResultEnvelope inspects outer names and the exact version member.
+// upstreamReplyEnvelope inspects outer names and the exact version member.
+// payload is either "result" or "error", and the other member must be absent.
 // ParseMessage has already validated the JSON. Batches are not passed here with
 // completeness evidence, even if an item in the batch is an object. The
 // caller owns msg and must not use it after this check (see uniqueWideReply).
-func upstreamResultEnvelope(msg []byte) bool {
+func upstreamReplyEnvelope(msg []byte, payload string) bool {
 	const space = " \t\n\r"
 	msg = bytes.TrimLeft(msg, space)
 	if len(msg) == 0 || msg[0] != '{' {
@@ -31,7 +32,7 @@ func upstreamResultEnvelope(msg []byte) bool {
 	var index [256]entry
 	var hash maphash.Hash
 	var wide bool
-	var version, result bool
+	var version, foundPayload bool
 	first := len(msg) - len(bytes.TrimLeft(msg[1:], space))
 	for pos := first; msg[pos] != '}'; {
 		end := endUpstreamString(msg[pos:])
@@ -45,13 +46,11 @@ func upstreamResultEnvelope(msg []byte) bool {
 				return false
 			}
 			version = true
-		case "result":
-			if !exact {
+		case "result", "error":
+			if !exact || field != payload {
 				return false
 			}
-			result = true
-		case "error":
-			return false
+			foundPayload = true
 		case "id":
 			if !exact {
 				return false
@@ -85,7 +84,7 @@ func upstreamResultEnvelope(msg []byte) bool {
 		}
 		pos = nextReplyMember(msg, pos, end)
 	}
-	return version && result && (!wide || uniqueWideReply(msg, first))
+	return version && foundPayload && (!wide || uniqueWideReply(msg, first))
 }
 
 // The read loop has finished with the original transport bytes, and the
