@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 type resultReplyFixture struct {
 	name, body, ending string
 	result, rpcError   bool
+	flushEvent         bool
+	knownLength        bool
 }
 
 func resultReplyFixtures(path string) []resultReplyFixture {
@@ -69,6 +72,9 @@ func resultReplyUpstream(t *testing.T, path string, tc resultReplyFixture) (*Ups
 			ending = "\n\n"
 		}
 		_, _ = io.WriteString(w, "data: "+tc.body+ending)
+		if tc.flushEvent {
+			w.(http.Flusher).Flush()
+		}
 		if strings.HasSuffix(ending, "\n\n") || ending == "\r\n\r\n" {
 			// Framed replies must be delivered while the stream remains open.
 			w.(http.Flusher).Flush()
@@ -104,8 +110,11 @@ func resultReplyUpstream(t *testing.T, path string, tc resultReplyFixture) (*Ups
 			event(w, r)
 		default:
 			w.Header().Set("Content-Type", "application/json")
-			// Force chunked framing, including for the two cap cases.
-			w.(http.Flusher).Flush()
+			if tc.knownLength {
+				w.Header().Set("Content-Length", strconv.Itoa(len(tc.body)))
+			} else {
+				w.(http.Flusher).Flush()
+			}
 			_, _ = io.WriteString(w, tc.body)
 		}
 	}))

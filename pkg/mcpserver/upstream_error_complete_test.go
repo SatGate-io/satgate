@@ -63,13 +63,17 @@ func TestUpstreamErrorOnlyV2CompleteFraming(t *testing.T) {
 		{"unterminated-stream-line", "streamable-sse", exact, "\r", false},
 		{"flushed-incomplete-event", "streamable-sse", exact, "\n", false},
 		{"at-cap-chunked", "json", atCap, "", false},
+		{"at-cap-known-length", "json", atCap, "", true},
 		{"capped-prefix", "json", atCap + " ", "", false},
 		{"under-cap-chunked", "json", atCap[:len(atCap)-1], "", true},
 		{"batch-item", "json", "[" + exact + "]", "", false},
 		{"non-json-whitespace", "json", "\u00a0" + exact, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, err := callResultReply(t, tc.path, resultReplyFixture{body: tc.body, ending: tc.ending})
+			resp, err := callResultReply(t, tc.path, resultReplyFixture{
+				body: tc.body, ending: tc.ending, flushEvent: tc.name == "flushed-incomplete-event",
+				knownLength: tc.name == "at-cap-known-length",
+			})
 			if err != nil || resp == nil || resp.Error == nil || !resp.UpstreamErrorOnlyV2 {
 				t.Fatalf("missing decoded, spelling-attested error reply: %v", err)
 			}
