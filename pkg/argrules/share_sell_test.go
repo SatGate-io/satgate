@@ -42,7 +42,9 @@ func TestShareSellRefusalsLikeBuy(t *testing.T) {
 		why  OrderCostWhy
 	}{
 		{"market", []string{"type", `"market"`}, WhyNotALimitBuy},
+		{"market_no_price", []string{"type", `"market"`, "limit_price", "-"}, WhyNotALimitBuy},
 		{"stop", []string{"type", `"stop"`}, WhyNotALimitBuy},
+		{"stop_no_limit_price", []string{"type", `"stop"`, "stop_price", `"5"`, "limit_price", "-"}, WhyNotALimitBuy},
 		{"stop_market", []string{"type", `"stop_market"`}, WhyNotALimitBuy},
 		{"gtc", []string{"time_in_force", `"gtc"`}, WhyNotADayOrder},
 		{"no_tif", []string{"time_in_force", "-"}, WhyNoTimeInForce},
@@ -89,8 +91,8 @@ func TestShareSellRefusalsLikeBuy(t *testing.T) {
 	}
 }
 
-// The frozen pre-event version's order-cost implementation is byte-identical
-// to main's (apart from its package/header). Keep all non-share-equity results.
+// These shapes are unchanged from the pre-event release. The newer crypto
+// dollar-limit shapes are covered by TestCryptoLimitBuyByDollarsAddsWorstCaseFeeRounding.
 func TestShareSellDollarsAndCryptoUnchanged(t *testing.T) {
 	for _, tool := range []string{"place_equity_order", "place_crypto_order"} {
 		for _, side := range []string{`"buy"`, `"sell"`} {

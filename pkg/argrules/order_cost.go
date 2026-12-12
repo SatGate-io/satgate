@@ -234,7 +234,8 @@ func OrderMaxCost(tool string, args map[string]json.RawMessage) (OrderCost, Orde
 	if hasDollars {
 		_, hasLimit := args["limit_price"]
 		_, hasStop := args["stop_price"]
-		if asciiLower(tool) == "place_crypto_order" && argIn(args, "side", orderCostSharesSides[:]) {
+		// The crypto fee allowance is buy-only, independent of the equity share sides.
+		if asciiLower(tool) == "place_crypto_order" && argIn(args, "side", []string{"buy"}) {
 			switch {
 			case argIn(args, "type", []string{"limit"}) && hasLimit && !hasStop:
 				if cost, why := cryptoLimitBuyCost(dollarsRaw, args["limit_price"]); why.Valued() {
