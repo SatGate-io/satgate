@@ -62,6 +62,8 @@ type MCPDecision struct {
 	// are text the gate chose; none is an argument value the agent sent.
 	ControlWindow      string `json:"control_window,omitempty"`
 	ControlLimit       string `json:"control_limit,omitempty"`
+	ControlSpendUnit   string `json:"spend_unit,omitempty"`
+	ControlSpendCounts string `json:"spend_counts,omitempty"`
 	ControlWindowTotal string `json:"control_window_total,omitempty"`
 	ApprovalID         string `json:"approval_id,omitempty"`
 
@@ -74,6 +76,15 @@ type MCPDecision struct {
 	// in the refusal's error data.
 	ControlShared bool   `json:"control_shared,omitempty"`
 	ControlSymbol string `json:"control_symbol,omitempty"`
+
+	// ControlLimits is every spending limit an allowed call counted against,
+	// in the order checked: the window, the owner's maximum, that limit's
+	// total after the call, and whether that limit is a shared budget.
+	// Recorders sign the list into the allowed receipt. A refusal never
+	// carries it. Like the fields above, none is a budget id or name, and
+	// none is an argument value. The list does not carry this call's amount
+	// or the room left.
+	ControlLimits []GateLimitReceipt `json:"control_limits,omitempty"`
 
 	// RateLimitPhase, RateLimitWindowStart, RateLimitWindowSeconds and
 	// RateLimitRefusedCalls are set only on a window receipt (see

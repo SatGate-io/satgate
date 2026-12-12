@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/alicebob/miniredis/v2 v2.36.1
-	github.com/gorilla/websocket v1.5.3
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/nbd-wtf/go-nostr v0.52.3
 	github.com/redis/go-redis/v9 v9.18.0
 	github.com/rs/zerolog v1.34.0

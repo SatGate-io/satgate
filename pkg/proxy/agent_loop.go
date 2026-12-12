@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -35,6 +36,10 @@ import (
 // route already has. Route names are unique: an L402 proof is issued for one
 // route name.
 var errRouteNameInUse = errors.New("route_name_in_use")
+
+// promotedRouteWriteHook, when set by tests, runs after a promoted route is
+// appended and before the route-table lock is released. Nil in production.
+var promotedRouteWriteHook func()
 
 // Agent loop: stage a policy, run it against a real upstream, sign that
 // decision, then promote only when the agent asks. Staging does not go live.
@@ -369,18 +374,23 @@ func (g *Gateway) installPromotedPolicy(policy *agentPolicy) error {
 	case "observe":
 		kind = "chargeback"
 	}
+	var proxy *httputil.ReverseProxy
+	if policy.UpstreamURL != "" {
+		var err error
+		proxy, err = g.createProxy(policy.UpstreamURL, nil)
+		if err != nil {
+			return err
+		}
+	}
 	name := "agent-" + policy.ID
-	// Route names are unique (an L402 proof is issued for one route name).
+	g.routeMu.Lock()
+	defer g.routeMu.Unlock()
 	for i := range g.config.Routes {
 		if g.config.Routes[i].Name == policy.Name {
 			return errRouteNameInUse
 		}
 	}
-	if policy.UpstreamURL != "" {
-		proxy, err := g.createProxy(policy.UpstreamURL, nil)
-		if err != nil {
-			return err
-		}
+	if proxy != nil {
 		g.proxyMu.Lock()
 		g.proxies[name] = proxy
 		g.proxyMu.Unlock()
@@ -395,6 +405,9 @@ func (g *Gateway) installPromotedPolicy(policy *agentPolicy) error {
 		Upstream: name,
 		Policy:   config.RoutePolicy{Kind: kind, Scope: policy.Scope, PriceSats: policy.PriceSats},
 	})
+	if promotedRouteWriteHook != nil {
+		promotedRouteWriteHook()
+	}
 	return nil
 }
 
@@ -864,7 +877,9 @@ func (g *Gateway) identityHTTPClient() *http.Client {
 				return err
 			}
 			ip := net.ParseIP(host)
-			if ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
+			v4 := ip.To4()
+			shared := v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+			if ip != nil && (shared || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
 				return errors.New("identity_jwks_invalid")
 			}
 			return nil
@@ -891,7 +906,10 @@ func (g *Gateway) identityURLAllowed(raw string) error {
 	if parsed.Scheme != "https" && !(allowPrivate && parsed.Scheme == "http") {
 		return errors.New("identity_jwks_invalid")
 	}
-	if ip := net.ParseIP(parsed.Hostname()); ip != nil && !allowPrivate && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()) {
+	ip := net.ParseIP(parsed.Hostname())
+	v4 := ip.To4()
+	shared := v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+	if ip != nil && !allowPrivate && (shared || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()) {
 		return errors.New("identity_jwks_invalid")
 	}
 	return nil

@@ -2,9 +2,6 @@ package lightning
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,18 +40,7 @@ func NewPhoenixdProvider(config map[string]interface{}) (*PhoenixdProvider, erro
 
 // CreateInvoice creates a Lightning invoice via Phoenixd
 func (p *PhoenixdProvider) CreateInvoice(amountSats int64, memo string) (*Invoice, error) {
-	// Generate preimage
-	preimageBytes := make([]byte, 32)
-	if _, err := rand.Read(preimageBytes); err != nil {
-		return nil, fmt.Errorf("failed to generate preimage: %w", err)
-	}
-	preimage := hex.EncodeToString(preimageBytes)
-
-	// Calculate payment hash (used as fallback if API doesn't return one)
-	paymentHashBytes := sha256.Sum256(preimageBytes)
-	_ = paymentHashBytes // Used below as fallback
-
-	// Create invoice via Phoenixd API
+	// The createinvoice response does not include a preimage.
 	form := url.Values{}
 	form.Set("amountSat", fmt.Sprintf("%d", amountSats))
 	form.Set("description", memo)
@@ -88,7 +74,6 @@ func (p *PhoenixdProvider) CreateInvoice(amountSats int64, memo string) (*Invoic
 	return &Invoice{
 		Bolt11:      result.Serialized,
 		PaymentHash: result.PaymentHash,
-		Preimage:    preimage,
 		Amount:      amountSats,
 		Memo:        memo,
 		ExpiresAt:   time.Now().Add(10 * time.Minute).Unix(),
@@ -99,7 +84,7 @@ func (p *PhoenixdProvider) CreateInvoice(amountSats int64, memo string) (*Invoic
 // Phoenixd API: GET /payments/incoming/{paymentHash}
 // Returns payment details with isPaid boolean
 func (p *PhoenixdProvider) CheckPayment(paymentHash string) (bool, error) {
-	req, err := http.NewRequest("GET", p.baseURL+"/payments/incoming/"+paymentHash, nil)
+	req, err := http.NewRequest("GET", p.baseURL+"/payments/incoming/"+url.PathEscape(paymentHash), nil)
 	if err != nil {
 		return false, err
 	}

@@ -73,6 +73,9 @@ type GateRefusal struct {
 	Data map[string]interface{}
 	// Detail is signed into the refusal receipt. DenialCode defaults to Code.
 	Detail GateReceiptDetail
+	// SpendLimitID identifies a confirmed spend overage for local presentation.
+	// It is never added to response data or receipt details.
+	SpendLimitID string `json:"-"`
 }
 
 // GateReceiptDetail is what a gate adds to a signed receipt. Every field is
@@ -83,6 +86,8 @@ type GateReceiptDetail struct {
 	ArgumentField string // the rule field concerned
 	Window        string // "day" or "week"
 	Limit         string // the owner's maximum, as written
+	SpendUnit     string // known unit of Limit
+	SpendCounts   string // policy field counted by Limit
 	WindowTotal   string // total in the window after this call (allowed only)
 	ApprovalID    string // the approval concerned
 
@@ -93,10 +98,30 @@ type GateReceiptDetail struct {
 	Shared    bool
 	Symbol    string
 	Remaining string
+
+	// Limits is every limit the call counted against, in the order checked.
+	// Set on an allowed call only. A refusal does not carry it. Each entry
+	// is text the gate chose; none is a budget id or name, an argument
+	// value, this call's amount, or the room left.
+	Limits []GateLimitReceipt
+}
+
+// GateLimitReceipt is one limit a call counted against.
+type GateLimitReceipt struct {
+	Unit        string `json:"unit,omitempty"`
+	Counts      string `json:"counts,omitempty"`
+	Window      string `json:"window,omitempty"`       // "day" or "week"
+	Limit       string `json:"limit,omitempty"`        // the owner's maximum, as written
+	WindowTotal string `json:"window_total,omitempty"` // that limit's total after this call
+	Shared      bool   `json:"shared,omitempty"`       // true only for a shared-budget limit
 }
 
 // IsZero reports whether the detail adds nothing.
-func (d GateReceiptDetail) IsZero() bool { return d == GateReceiptDetail{} }
+func (d GateReceiptDetail) IsZero() bool {
+	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
+		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
+		len(d.Limits) == 0
+}
 
 // GateOutcome says how an admitted call ended.
 //
@@ -184,6 +209,9 @@ func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInf
 	}
 	if adm.Refusal != nil {
 		resp := p.gateRefusalResponse(ctx, req, tokenInfo, toolName, adm.Refusal)
+		if resp.Error != nil {
+			resp.Error.SpendLimitID = adm.Refusal.SpendLimitID
+		}
 		if adm.Settle != nil {
 			adm.Settle(ctx, GateOutcome{})
 		}
@@ -329,16 +357,27 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		}
 		return y
 	}
+	limits := a.Limits
+	if len(limits) == 0 {
+		limits = b.Limits
+	}
+	unit, counts := a.SpendUnit, a.SpendCounts
+	if a.Limit == "" {
+		unit, counts = b.SpendUnit, b.SpendCounts
+	}
 	return GateReceiptDetail{
 		DenialCode:    pick(a.DenialCode, b.DenialCode),
 		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
 		Window:        pick(a.Window, b.Window),
 		Limit:         pick(a.Limit, b.Limit),
+		SpendUnit:     unit,
+		SpendCounts:   counts,
 		WindowTotal:   pick(a.WindowTotal, b.WindowTotal),
 		ApprovalID:    pick(a.ApprovalID, b.ApprovalID),
 		Shared:        a.Shared || b.Shared,
 		Symbol:        pick(a.Symbol, b.Symbol),
 		Remaining:     pick(a.Remaining, b.Remaining),
+		Limits:        limits,
 	}
 }
 

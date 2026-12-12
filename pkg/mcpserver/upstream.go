@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -31,6 +32,8 @@ type UpstreamManager struct {
 	// redact keeps upstream-supplied text out of errors and logs. See
 	// SetRedactUpstreamText.
 	redactOn atomic.Bool
+
+	dispatchRecorder atomic.Pointer[DispatchRecorder]
 
 	// closed is set by Close. A closed manager starts and adds nothing.
 	closed atomic.Bool
@@ -103,6 +106,21 @@ func (m *UpstreamManager) untrack(c *UpstreamClient) {
 // default; when unset nothing changes. Safe to call at any time; connections
 // already made keep the setting they were made with.
 func (m *UpstreamManager) SetRedactUpstreamText(on bool) { m.redactOn.Store(on) }
+
+// DispatchRecorder receives a copy of the final tools/call message before it
+// is sent upstream. An error stops the send. Calls may run concurrently.
+type DispatchRecorder interface {
+	BeforeRelease(ctx context.Context, msg []byte) error
+}
+
+// SetDispatchRecorder sets the recorder for tools/call requests. Nil removes it.
+func (m *UpstreamManager) SetDispatchRecorder(r DispatchRecorder) {
+	if r == nil {
+		m.dispatchRecorder.Store(nil)
+		return
+	}
+	m.dispatchRecorder.Store(&r)
+}
 
 // redacting reports whether upstream-supplied text is kept out of errors and
 // logs.
@@ -475,7 +493,7 @@ func (m *UpstreamManager) connectStdio(name string, cfg UpstreamConfig) (*Upstre
 // If the upstream process dies, it attempts to respawn (stdio only).
 func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) {
 	for {
-		msg, err := client.transport.ReadMessage(ctx)
+		incoming, err := readUpstreamMessage(ctx, client.transport)
 		if err != nil {
 			if ctx.Err() != nil || client.closed.Load() {
 				return // context cancelled or client closed on purpose: clean shutdown
@@ -506,6 +524,7 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 			continue
 		}
 
+		msg := incoming.raw
 		_, resp, err := ParseMessage(msg)
 		if err != nil {
 			if m.redacting() {
@@ -530,12 +549,96 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 		// Dispatch response to waiting caller
 		idStr := string(resp.ID)
 		if ch, ok := client.pending.LoadAndDelete(idStr); ok {
+			if resp.Error != nil {
+				// With a unique exact version member and no case aliases, the
+				// decoded version necessarily came from that member.
+				resp.UpstreamErrorOnlyV2 = resp.JSONRPC == "2.0" && upstreamErrorOnlyV2(msg)
+				resp.UpstreamErrorOnlyV2Complete = incoming.complete && upstreamReplyEnvelope(msg, "error")
+			}
+			resp.UpstreamResultOnlyV2 = incoming.complete && resp.Error == nil &&
+				upstreamReplyEnvelope(msg, "result")
 			ch.(chan *Response) <- resp
 		} else {
 			if m.redacting() {
 				log.Debug().Str("upstream", client.name).Msg("orphan response")
 			} else {
 				log.Debug().RawJSON("id", resp.ID).Str("upstream", client.name).Msg("orphan response")
+			}
+		}
+	}
+}
+
+// Scan top-level names before duplicates could be lost in a map. The caller
+// checks the decoded version and error; this scan only supplies provenance.
+func upstreamErrorOnlyV2(msg json.RawMessage) bool {
+	const space = " 	\n\r"
+	msg = bytes.TrimLeft(msg, space)
+	if len(msg) == 0 || msg[0] != '{' || !json.Valid(msg) {
+		return false
+	}
+	// Validation guarantees each delimiter used below. Only escaped keys need
+	// decoding; values are skipped in place, regardless of their size.
+	rest := bytes.TrimLeft(msg[1:], space)
+	var seenVersion, seenError bool
+	for rest[0] != '}' {
+		end := endUpstreamString(rest)
+		key := rest[1 : end-1]
+		name := string(key)
+		if bytes.IndexByte(key, '\\') >= 0 {
+			if json.Unmarshal(rest[:end], &name) != nil {
+				return false
+			}
+		}
+		switch {
+		case name == "jsonrpc":
+			if seenVersion {
+				return false
+			}
+			seenVersion = true
+		case name == "error":
+			if seenError {
+				return false
+			}
+			seenError = true
+		case strings.EqualFold(name, "result"), strings.EqualFold(name, "jsonrpc"), strings.EqualFold(name, "error"):
+			return false
+		}
+		rest = bytes.TrimLeft(rest[end:], space)[1:] // skip colon
+		rest = rest[scanUpstreamValue(rest):]
+		if rest[0] == '}' {
+			break
+		}
+		rest = bytes.TrimLeft(rest[1:], space) // skip comma
+	}
+	return seenVersion && seenError
+}
+
+// endUpstreamString returns the offset just after a validated JSON string.
+func endUpstreamString(b []byte) int {
+	for i := 1; ; {
+		i += bytes.IndexAny(b[i:], "\"\\")
+		if b[i] == '"' {
+			return i + 1
+		}
+		i += 2 // the escape introducer and its following byte
+	}
+}
+
+// scanUpstreamValue finds the delimiter after a validated top-level value.
+func scanUpstreamValue(b []byte) int {
+	depth := 0
+	for i := 0; ; i++ {
+		switch b[i] {
+		case '"':
+			i += endUpstreamString(b[i:]) - 1
+		case '{', '[':
+			depth++
+		case '}', ']', ',':
+			if depth == 0 {
+				return i
+			}
+			if b[i] != ',' {
+				depth--
 			}
 		}
 	}
@@ -659,6 +762,14 @@ func (m *UpstreamManager) sendRequest(ctx context.Context, client *UpstreamClien
 	data, err := json.Marshal(req)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
+	}
+	if method == MethodToolsCall {
+		if r := m.dispatchRecorder.Load(); r != nil {
+			if err := (*r).BeforeRelease(ctx, bytes.Clone(data)); err != nil {
+				return nil, err
+			}
+			data = bytes.Clone(data)
+		}
 	}
 
 	// Register response channel

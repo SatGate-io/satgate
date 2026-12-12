@@ -94,24 +94,23 @@ func (s *SSEServer) ResumesStreamSessions() bool {
 // resumeStreamSession serves a request whose session id this process does not
 // hold. It either returns the session to use (resumed, or one a concurrent
 // request resumed first) or writes the refusal and returns false.
-func (s *SSEServer) resumeStreamSession(w http.ResponseWriter, r *http.Request, sid string) (*streamSession, bool) {
+func (s *SSEServer) resumeStreamSession(w http.ResponseWriter, r *http.Request, sid, token string, info *TokenInfo) (*streamSession, bool) {
 	// Cheap early refusal; addStreamSession checks again under the lock that
 	// guards the insert, so a DELETE that completes meanwhile still wins.
 	if !s.requiresVerifiedStreamToken() || s.streamResumeRefused(sid) {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return nil, false
 	}
-	token := s.authToken(r)
-	// The same token checks an initialize gets, in the same order.
-	if s.rejectHardAuthFailure(w, r, token) {
-		return nil, false
+	if !s.oauthChallengeEnabled() {
+		// Hosted sign-in has already run. Without it, preserve the legacy
+		// ordering: check for a tombstone before verifying the resume token.
+		var denied bool
+		info, denied = s.checkStreamSignIn(w, r, token)
+		if denied {
+			return nil, false
+		}
 	}
-	if token == "" {
-		s.writeAuthChallenge(w, "authentication required")
-		return nil, false
-	}
-	info, err := s.proxy.auth.Verify(r.Context(), token)
-	if err != nil || info == nil {
+	if info == nil {
 		s.writeAuthChallenge(w, "authentication failed")
 		return nil, false
 	}
@@ -146,7 +145,7 @@ func (s *SSEServer) resumeStreamSession(w http.ResponseWriter, r *http.Request, 
 	}
 	// A concurrent request may have resumed the id first; the binding check
 	// applies to whichever session is in the map.
-	if s.rejectStreamSessionToken(w, r, sess) {
+	if s.rejectStreamSessionMismatch(w, token, sess) {
 		return nil, false
 	}
 	return sess, true

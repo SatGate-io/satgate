@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,9 +62,11 @@ type Proxy struct {
 	tenantCosts       TenantCostResolver // optional, per-tenant cost resolution
 	auth              Authenticator
 	resource          string // MCP resource URL this proxy serves (see resource_binding.go)
+	previousResources []string
 	delegator         *Delegator
 	events            EventPublisher
 	evidence          EvidenceRecorder
+	bindingProvider   atomic.Pointer[BindingHandleProvider]
 	revocation        RevocationChecker // optional, checks if token is revoked
 	lineage           *lineageGate      // lineage ban check (SetLineageRevocationChecker)
 	limiter           RequestLimiter    // optional, per-token request rate limit
@@ -108,6 +111,9 @@ type ResponseGuard func(ctx context.Context, req *Request, handle func(ctx conte
 
 // SetResponseGuard installs g. Call it before the proxy serves requests.
 func (p *Proxy) SetResponseGuard(g ResponseGuard) { p.guard = g }
+
+// SetDispatchRecorder sets the recorder on the proxy's upstream manager.
+func (p *Proxy) SetDispatchRecorder(r DispatchRecorder) { p.upstream.SetDispatchRecorder(r) }
 
 // defaultRouter wraps the shared UpstreamManager for non-multi-tenant use.
 type defaultRouter struct {
@@ -409,6 +415,8 @@ func (p *Proxy) Run(ctx context.Context, clientTransport Transport) error {
 		Msg("MCP proxy running")
 
 	// Main message loop
+	clientCtx := withClientLoop(ctx)
+	var clientBindingOptIn bool
 	for {
 		msg, err := p.client.ReadMessage(ctx)
 		if err != nil {
@@ -432,7 +440,11 @@ func (p *Proxy) Run(ctx context.Context, clientTransport Transport) error {
 
 		// Handle the request. withClientLoop marks it as read here (stdio),
 		// not over SSE or Streamable HTTP (see authenticate).
-		resp, err := p.handleRequest(withClientLoop(ctx), req)
+		if !clientBindingOptIn && bindingInitOptIn(req) {
+			clientBindingOptIn = true
+			clientCtx = withBindingOptIn(clientCtx)
+		}
+		resp, err := p.handleRequest(clientCtx, req)
 		if err != nil {
 			log.Error().Err(err).Str("method", req.Method).Msg("handler error")
 			resp = NewErrorResponse(req.ID, CodeInternalError, err.Error())
@@ -778,6 +790,12 @@ func (p *Proxy) handlePing(req *Request) *Response {
 func (p *Proxy) handleToolsListWithCtx(ctx context.Context, req *Request) (*Response, error) {
 	tenantID := TenantFromContext(ctx)
 	tools := p.router.AllToolsForTenant(ctx, tenantID)
+	var metaGuard venueMetaGuard
+	tools = slices.Clone(tools)
+	for i, tool := range tools {
+		tools[i] = metaGuard.strip(tool)
+	}
+	metaGuard.logRemoval()
 
 	// Allow enterprise layer to enrich tools with cost/budget metadata
 	if p.toolsListEnricher != nil {
@@ -785,6 +803,27 @@ func (p *Proxy) handleToolsListWithCtx(ctx context.Context, req *Request) (*Resp
 	}
 
 	tools = dropReservedTools(tools)
+
+	if p.bindingProvider.Load() != nil && bindingRequestOptIn(ctx, req) {
+		wrapped := false
+		for i, tool := range tools {
+			if patched, ok := ToolWithBindingSchema(tool); ok {
+				tools[i] = patched
+				wrapped = true
+			}
+		}
+		if wrapped {
+			// Avoid compacting the raw tool values at this layer.
+			result := []byte(`{"tools":[`)
+			for i, tool := range tools {
+				if i > 0 {
+					result = append(result, ',')
+				}
+				result = append(result, tool...)
+			}
+			return &Response{JSONRPC: "2.0", ID: req.ID, Result: append(result, ']', '}')}, nil
+		}
+	}
 
 	result, err := json.Marshal(map[string]interface{}{
 		"tools": tools,
@@ -1425,9 +1464,19 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		})
 	}
 
-	// Rewrite the response ID to match the client's request ID
+	// Guard only the delivery copy, before either evidence path can add metadata.
+	resp = guardVenueResponse(resp)
 	resp.ID = req.ID
+	// The legacy evidence path can re-encode the result.
+	originalResult := resp.Result
 	attachMCPEvidenceToResponse(resp, allowedEvidence)
+	if provider := p.bindingProvider.Load(); provider != nil && resp.Error == nil && req.Method == MethodToolsCall && bindingRequestOptIn(ctx, req) {
+		if handle, err := (*provider).HandleFor(ctx, req); err == nil {
+			if wrapped, ok := ApplyBindingHandle(originalResult, allowedEvidence, handle); ok {
+				resp.Result = wrapped
+			}
+		}
+	}
 	return resp, nil
 }
 
@@ -1461,10 +1510,15 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 	}
 	if d, ok := gateDetailFrom(ctx); ok && decision.Decision == "allowed" {
 		// What a call gate recorded about an admitted call (a window total,
-		// an approval id). Refusals carry their own detail.
+		// an approval id, every limit the call counted against). Refusals
+		// carry their own detail, and never this list.
 		decision.ControlWindow, decision.ControlLimit = d.Window, d.Limit
+		if d.Limit != "" {
+			decision.ControlSpendUnit, decision.ControlSpendCounts = d.SpendUnit, d.SpendCounts
+		}
 		decision.ControlWindowTotal, decision.ApprovalID = d.WindowTotal, d.ApprovalID
 		decision.ControlShared, decision.ControlSymbol = d.Shared, d.Symbol
+		decision.ControlLimits = d.Limits
 	}
 	decision.RouteOrTool = "mcp:tools/call:" + toolName
 	decision.JSONRPCID = string(req.ID)
@@ -1534,7 +1588,11 @@ func (p *Proxy) argumentDeniedResponse(ctx context.Context, req *Request, tokenI
 	// the caller only (message and data); the signed receipt below is built
 	// from detail and never sees it.
 	if denied.Allowed != "" {
-		message += ": " + denied.Allowed
+		if denied.RecipientFailure {
+			message = denied.Allowed
+		} else {
+			message += ": " + denied.Allowed
+		}
 		data["allowed"] = denied.Allowed
 	}
 	// The signed receipt says this was an argument-rule refusal and which
@@ -1745,6 +1803,7 @@ func (p *Proxy) forwardToDefault(ctx context.Context, req *Request) (*Response, 
 		return NewErrorResponse(req.ID, CodeUpstreamError, fmt.Sprintf("upstream: %v", err)), nil
 	}
 
+	resp = guardVenueResponse(resp)
 	resp.ID = req.ID
 	return resp, nil
 }

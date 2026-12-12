@@ -208,7 +208,6 @@ func TestSpentHTTP_DecisionInProgressAnswersUnavailableOnEveryPath(t *testing.T)
 	}
 	none := func(*spentHTTPRig) string { return "" }
 	child := func(r *spentHTTPRig) map[string]string { return bearer(r.child) }
-	noHeader := func(*spentHTTPRig) map[string]string { return nil }
 	paths := []path{
 		simple("capability route", http.MethodGet, "/api/x", none, child),
 		simple("MCP-enabled route", http.MethodPost, "/mcp", func(*spentHTTPRig) string {
@@ -218,7 +217,9 @@ func TestSpentHTTP_DecisionInProgressAnswersUnavailableOnEveryPath(t *testing.T)
 		simple("admin", http.MethodGet, "/api/capability/admin", none, child),
 		simple("validate", http.MethodPost, "/api/capability/validate", func(r *spentHTTPRig) string {
 			return `{"token":"` + r.child + `"}`
-		}, noHeader),
+		}, func(*spentHTTPRig) map[string]string {
+			return map[string]string{"X-Admin-Token": spentAdminToken}
+		}),
 		{"delegate", func(t *testing.T, r *spentHTTPRig) {
 			nodes := len(r.b.g.GetGraph().Nodes)
 			var rec *httptest.ResponseRecorder

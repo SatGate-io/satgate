@@ -95,7 +95,7 @@ func TestGateway_ExpiresRFC3339Spelling(t *testing.T) {
 						t.Errorf("GET %s status %d, want %d", path, rec.Code, want)
 					}
 				}
-				if rec := postJSON(t, gw, "/api/capability/validate", map[string]any{"token": tok}, false); (rec.Code == http.StatusOK) != tc.ok {
+				if rec := postJSON(t, gw, "/api/capability/validate", map[string]any{"token": tok}, true); (rec.Code == http.StatusOK) != tc.ok {
 					t.Errorf("validate status %d, want accepted=%v", rec.Code, tc.ok)
 				}
 				if !binary {

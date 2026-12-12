@@ -45,7 +45,7 @@ type SSETransport struct {
 	beforeConnect func() // called in Connect before it waits for a result
 
 	// inbound messages from SSE stream
-	inbox  chan json.RawMessage
+	inbox  chan upstreamMessage
 	errors chan error
 
 	// lifecycle
@@ -78,7 +78,7 @@ func NewSSETransport(baseURL string, headers map[string]string, tlsSkipVerify bo
 		headers:       headers,
 		httpClient:    httpClient,
 		endpointReady: make(chan struct{}),
-		inbox:         make(chan json.RawMessage, 64),
+		inbox:         make(chan upstreamMessage, 64),
 		errors:        make(chan error, 8),
 		ctx:           ctx,
 		cancel:        cancel,
@@ -203,7 +203,9 @@ func (t *SSETransport) runSSEStream() error {
 
 	// Parse SSE stream
 	scanner := bufio.NewScanner(resp.Body)
-	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024) // 10MB max line
+	scanner.Buffer(make([]byte, 0, 64*1024), upstreamReplyLimit) // 10MB max line
+	var frame upstreamSSEFrame
+	scanner.Split(frame.split)
 
 	var eventType string
 	var dataLines []string
@@ -213,9 +215,10 @@ func (t *SSETransport) runSSEStream() error {
 
 		if line == "" {
 			// Empty line = end of event
+			complete := frame.end()
 			if len(dataLines) > 0 {
 				data := strings.Join(dataLines, "\n")
-				t.handleSSEEvent(upstreamURL, streamURL, eventType, data)
+				t.handleSSEEvent(upstreamURL, streamURL, eventType, data, complete)
 				if err := t.terminalError(); err != nil {
 					return err
 				}
@@ -228,7 +231,7 @@ func (t *SSETransport) runSSEStream() error {
 		if strings.HasPrefix(line, "event:") {
 			eventType = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		} else if strings.HasPrefix(line, "data:") {
-			dataLines = append(dataLines, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
+			dataLines = append(dataLines, frame.data(line))
 		} else if strings.HasPrefix(line, ":") {
 			// Comment / keep-alive, ignore
 			continue
@@ -244,7 +247,7 @@ func (t *SSETransport) runSSEStream() error {
 	return io.EOF
 }
 
-func (t *SSETransport) handleSSEEvent(upstreamURL, streamURL *url.URL, eventType, data string) {
+func (t *SSETransport) handleSSEEvent(upstreamURL, streamURL *url.URL, eventType, data string, complete bool) {
 	switch eventType {
 	case "endpoint":
 		// Server provides the POST endpoint URL. A relative value resolves
@@ -292,7 +295,7 @@ func (t *SSETransport) handleSSEEvent(upstreamURL, streamURL *url.URL, eventType
 			return
 		}
 		select {
-		case t.inbox <- json.RawMessage(data):
+		case t.inbox <- upstreamMessage{raw: json.RawMessage(data), complete: complete}:
 		default:
 			log.Warn().Msg("SSE: inbox full, dropping message")
 		}
@@ -339,13 +342,18 @@ func (t *SSETransport) sendError(err error) {
 
 // ReadMessage blocks until a message arrives from the SSE stream.
 func (t *SSETransport) ReadMessage(ctx context.Context) (json.RawMessage, error) {
+	msg, err := t.readUpstreamMessage(ctx)
+	return msg.raw, err
+}
+
+func (t *SSETransport) readUpstreamMessage(ctx context.Context) (upstreamMessage, error) {
 	select {
 	case msg := <-t.inbox:
 		return msg, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return upstreamMessage{}, ctx.Err()
 	case <-t.ctx.Done():
-		return nil, fmt.Errorf("SSE transport closed")
+		return upstreamMessage{}, fmt.Errorf("SSE transport closed")
 	}
 }
 

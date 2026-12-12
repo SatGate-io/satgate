@@ -389,6 +389,10 @@ type ServerConfig struct {
 	TenantIsolationEnabled  bool `yaml:"tenantIsolationEnabled"`  // Enable tenant context extraction + quota enforcement
 	TenantIsolationRequired bool `yaml:"tenantIsolationRequired"` // Reject requests without valid tenant context (403)
 	TenantQuotasEnabled     bool `yaml:"tenantQuotasEnabled"`     // Enforce per-tenant quotas
+
+	// DemoRouteNames returns the built-in mock body for the documented demo
+	// route names instead of forwarding. Default false.
+	DemoRouteNames bool `yaml:"demoRouteNames"`
 }
 
 // AdminConfig contains admin API settings
@@ -889,7 +893,9 @@ func isPrivateIP(hostname string) bool {
 		return false // Not an IP address, assume OK (DNS will be checked at runtime)
 	}
 
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() {
+	v4 := ip.To4()
+	shared := v4 != nil && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+	if shared || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsPrivate() {
 		return true
 	}
 

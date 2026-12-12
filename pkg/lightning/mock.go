@@ -52,8 +52,7 @@ func (m *MockProvider) CreateInvoice(amountSats int64, memo string) (*Invoice, e
 	extraData := make([]byte, 100)
 	rand.Read(extraData)
 	bolt11 := "lnbc" + amountStr + "1p" + hex.EncodeToString(paymentHashBytes[:])[:40] +
-		"pp" + hex.EncodeToString(extraData)[:120] +
-		"qp" + hex.EncodeToString(preimageBytes)[:32]
+		"pp" + hex.EncodeToString(extraData)[:120]
 
 	invoice := &Invoice{
 		Bolt11:      bolt11,

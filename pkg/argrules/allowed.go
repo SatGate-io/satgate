@@ -123,6 +123,8 @@ func (c Condition) AgentText() string {
 		return "the order's cost (" + OrderCostCountedAs + ") must be at most " + c.MaxCost.String()
 	case c.Absent:
 		return c.Field + " must not be set"
+	case c.RecipientOneOf != nil:
+		return "Every address in " + c.Field + " must be on the owner's list. Nothing was sent."
 	case c.OneOf != nil:
 		var s string
 		if oneOfVisible(c) {
@@ -197,7 +199,7 @@ func agentURL(u *URLCondition) string {
 // AgentLines is Describe for an agent: one line per rule, in the same words,
 // with the agent-safe disclosure policy applied to every condition.
 func AgentLines(rules []Rule) []string {
-	return describeRules(rules, Condition.agentLine)
+	return describeRules(rules, Condition.agentLine, false)
 }
 
 // listValues joins plain rule values (letters, digits and . _ : -), so none

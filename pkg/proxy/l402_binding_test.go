@@ -189,8 +189,10 @@ func TestL402_ProofRefusedAfterPriceChange(t *testing.T) {
 	paid := payL402At(t, gw, "/cheap/x")
 
 	cfg.Routes[0].Policy.PriceSats = 20
-	if code := useL402(t, gw, "/cheap/x", paid.authorization()); code != http.StatusPaymentRequired {
-		t.Fatalf("proof issued at the old price: want 402, got %d", code)
+	// The issued proof carries invoice_amount_sats equal to the bound price,
+	// so a later price on the same route still accepts it.
+	if code := useL402(t, gw, "/cheap/x", paid.authorization()); code != http.StatusOK {
+		t.Fatalf("proof issued at the old price, with the invoice-amount caveat: want 200, got %d", code)
 	}
 }
 

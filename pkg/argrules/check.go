@@ -138,16 +138,20 @@ func skipJSONValue(dec *json.Decoder) error {
 // first failing field (in the shape's own field-name order) of the shape that
 // came closest, meaning the shape with the most conditions held. Every
 // condition of every shape is evaluated, so a condition that fails early does
-// not hide the ones after it. On a tie the earliest shape in rule order wins.
+// not hide the ones after it. On a tie the earliest shape in rule order wins,
+// except a recipient failure takes precedence over a failed absent alternative
+// on the same field.
 // The pass/deny verdict depends only on whether some shape has no failing
 // condition; the count only picks which field is reported.
 func (r Rule) check(args map[string]json.RawMessage) *Denial {
 	var best *Denial
 	bestHeld := -1
+	bestAbsent := false
 	for _, shape := range r.Shapes {
 		held := 0
 		var failed string
 		var allowed string
+		var recipientFailure, absentFailure bool
 		for _, cond := range shape.Fields {
 			if cond.EventOrder != nil {
 				// The event contract cap values the whole call with the one
@@ -191,14 +195,17 @@ func (r Rule) check(args map[string]json.RawMessage) *Denial {
 			if failed == "" {
 				failed = cond.Field
 				allowed = cond.AgentText() // from the rule, never the call
+				recipientFailure = cond.RecipientOneOf != nil
+				absentFailure = cond.Absent
 			}
 		}
 		if failed == "" {
 			return nil
 		}
-		if held > bestHeld {
+		if held > bestHeld || (held == bestHeld && bestAbsent && recipientFailure && best.Field == failed) {
 			bestHeld = held
-			best = &Denial{Field: failed, Reason: ReasonNoShape, Allowed: allowed}
+			bestAbsent = absentFailure
+			best = &Denial{Field: failed, Reason: ReasonNoShape, Allowed: allowed, RecipientFailure: recipientFailure}
 		}
 	}
 	if best == nil {
@@ -223,6 +230,8 @@ func (c Condition) holds(args map[string]json.RawMessage) bool {
 			return false
 		}
 		return oneOfMatches(c.OneOf, s, c.ASCIICaseInsensitive)
+	case c.RecipientOneOf != nil:
+		return recipientsHold(c.RecipientOneOf, raw)
 	case c.URL != nil:
 		s, ok := jsonString(raw)
 		return ok && matchArgumentURL(s, c.URL)
