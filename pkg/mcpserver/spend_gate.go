@@ -202,6 +202,7 @@ func (g *SpendGate) Admit(ctx context.Context, call GateCall) (*GateAdmission, e
 // unreadable limit is not an overage; authority and coverage checks still apply.
 // This is diagnostic only, not an admission decision.
 func (g *SpendGate) ReadOverages(ctx context.Context, call GateCall) []*GateRefusal {
+	call.ReadOnly = true
 	var over []*GateRefusal
 	_, _ = g.admit(ctx, call, func(r *GateRefusal) { over = append(over, r) })
 	return over
@@ -326,7 +327,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 
 	// Classification cannot bypass control shape, saved-budget, coverage or
 	// seal validation above. A router label alone grants no exemption.
-	exemptDollars := false
+	exemptDollars, skippedDollars := false, false
 	if g.DollarBudgetExempt != nil && call.Origin.Listed && call.Origin.Err == nil &&
 		call.Origin.Service != "" && call.Origin.Original != "" &&
 		(call.Origin.Renamed || call.Origin.Original == call.Tool) {
@@ -392,7 +393,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			giveBack()
 			return nil, fmt.Errorf("a spending limit has no counter id")
 		}
-		if exemptDollars && toolcontrols.IsDollarField(l.Field) {
+		if exemptDollars && skipsClosingSellDollarLimit(l) {
+			skippedDollars = true
 			continue // no dollar reads, reserves, charges or settlement releases
 		}
 		key := counterKey(call.Token.TenantID, counterName(l), windowIDOf(l, now))
@@ -520,17 +522,24 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			symbol = sym
 		}
 	}
+	if report != nil {
+		return nil, nil
+	}
 	if len(taken) == 0 {
+		if skippedDollars {
+			return &GateAdmission{Detail: GateReceiptDetail{ClosingSellDollarBudgetExempt: true}}, nil
+		}
 		return nil, nil // every limit was for another symbol
 	}
 
 	first := taken[0]
 	detail := GateReceiptDetail{
-		ArgumentField: first.limit.Field,
-		Window:        string(first.limit.Window),
-		Limit:         first.limit.Max,
-		WindowTotal:   formatUnits(first.total),
-		Symbol:        symbol,
+		ClosingSellDollarBudgetExempt: skippedDollars,
+		ArgumentField:                 first.limit.Field,
+		Window:                        string(first.limit.Window),
+		Limit:                         first.limit.Max,
+		WindowTotal:                   formatUnits(first.total),
+		Symbol:                        symbol,
 	}
 	order := argrules.IsOrderTool(own)
 	if g.ReceiptOrder != nil {

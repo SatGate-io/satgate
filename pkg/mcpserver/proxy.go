@@ -1740,6 +1740,7 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 		decision.ControlWindowTotal, decision.ApprovalID = d.WindowTotal, d.ApprovalID
 		decision.ControlShared, decision.ControlSymbol = d.Shared, d.Symbol
 		decision.ControlLimits = d.Limits
+		decision.ClosingSellDollarBudgetExempt = d.ClosingSellDollarBudgetExempt
 	}
 	decision.RouteOrTool = "mcp:tools/call:" + toolName
 	decision.JSONRPCID = string(req.ID)

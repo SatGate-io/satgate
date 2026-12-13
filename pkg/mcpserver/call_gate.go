@@ -47,6 +47,9 @@ type GateCall struct {
 	Origin ToolOrigin
 	// Now is the decision time. Gates read this, not the clock.
 	Now time.Time
+	// ReadOnly marks diagnostics and simulations. A holdings classifier may
+	// inspect reservations but must not create or settle a reservation.
+	ReadOnly bool
 }
 
 // GateAdmission is a gate's answer.
@@ -90,6 +93,9 @@ type GateReceiptDetail struct {
 	SpendCounts   string // policy field counted by Limit
 	WindowTotal   string // total in the window after this call (allowed only)
 	ApprovalID    string // the approval concerned
+	// ClosingSellDollarBudgetExempt records that at least one otherwise
+	// applicable dollar counter was skipped, not just that holdings qualified.
+	ClosingSellDollarBudgetExempt bool
 
 	// Shared, Symbol and Remaining are set only for a call that a limit with
 	// a shared budget or a symbol cap counted or refused. Symbol is the
@@ -120,7 +126,7 @@ type GateLimitReceipt struct {
 func (d GateReceiptDetail) IsZero() bool {
 	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
 		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
-		len(d.Limits) == 0
+		len(d.Limits) == 0 && !d.ClosingSellDollarBudgetExempt
 }
 
 // GateOutcome says how an admitted call ended.
@@ -161,6 +167,13 @@ func withGateDetail(ctx context.Context, d GateReceiptDetail) context.Context {
 		return ctx
 	}
 	return context.WithValue(ctx, gateDetailKey{}, d)
+}
+
+// ClosingSellDollarBudgetExempt reports the admission marker for a call in
+// progress. Only the proxy can set it; a broker reply cannot assert it.
+func ClosingSellDollarBudgetExempt(ctx context.Context) bool {
+	d, _ := gateDetailFrom(ctx)
+	return d.ClosingSellDollarBudgetExempt
 }
 
 func gateDetailFrom(ctx context.Context) (GateReceiptDetail, bool) {
@@ -366,18 +379,19 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		unit, counts = b.SpendUnit, b.SpendCounts
 	}
 	return GateReceiptDetail{
-		DenialCode:    pick(a.DenialCode, b.DenialCode),
-		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
-		Window:        pick(a.Window, b.Window),
-		Limit:         pick(a.Limit, b.Limit),
-		SpendUnit:     unit,
-		SpendCounts:   counts,
-		WindowTotal:   pick(a.WindowTotal, b.WindowTotal),
-		ApprovalID:    pick(a.ApprovalID, b.ApprovalID),
-		Shared:        a.Shared || b.Shared,
-		Symbol:        pick(a.Symbol, b.Symbol),
-		Remaining:     pick(a.Remaining, b.Remaining),
-		Limits:        limits,
+		DenialCode:                    pick(a.DenialCode, b.DenialCode),
+		ArgumentField:                 pick(a.ArgumentField, b.ArgumentField),
+		Window:                        pick(a.Window, b.Window),
+		Limit:                         pick(a.Limit, b.Limit),
+		SpendUnit:                     unit,
+		SpendCounts:                   counts,
+		WindowTotal:                   pick(a.WindowTotal, b.WindowTotal),
+		ApprovalID:                    pick(a.ApprovalID, b.ApprovalID),
+		Shared:                        a.Shared || b.Shared,
+		Symbol:                        pick(a.Symbol, b.Symbol),
+		Remaining:                     pick(a.Remaining, b.Remaining),
+		Limits:                        limits,
+		ClosingSellDollarBudgetExempt: a.ClosingSellDollarBudgetExempt || b.ClosingSellDollarBudgetExempt,
 	}
 }
 

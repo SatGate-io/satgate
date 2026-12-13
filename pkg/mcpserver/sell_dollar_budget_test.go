@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"errors"
-
 	"strings"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestSellDollarBudgetFullWindows(t *testing.T) {
 		{ocCrypto, `{"symbol":"BTC","side":"SELL","quantity":"0.01"}`},
 	}
 	for _, tc := range cases {
-		for _, kind := range ocLimitKinds {
+		for i, kind := range ocLimitKinds {
 			for _, legacy := range []bool{false, true} {
 				name := tc.tool + "/" + kind.name + "/" + tc.args
 				if legacy {
@@ -86,8 +85,17 @@ func TestSellDollarBudgetFullWindows(t *testing.T) {
 					}
 					c := sellCall(tok, tc.tool, tc.args)
 					a := sellAdmit(t, g, c)
-					if ocRefusalCode(a) != "" {
-						t.Errorf("sell refused at full dollars: %+v", a.Refusal)
+					if i >= 3 {
+						if ocRefusalCode(a) != toolcontrols.DenialCodeSpendLimit || s.reserves+s.reads != 1 || s.releases != 0 {
+							t.Fatal("full symbol cap did not refuse the sell using the existing counter")
+						}
+						if !ocAllEqual(ocTotals(s.MemoryStore), 100*units) {
+							t.Fatal("refused sell changed symbol counters")
+						}
+						return
+					}
+					if a == nil || a.Refusal != nil || !a.Detail.ClosingSellDollarBudgetExempt {
+						t.Fatal("sell did not skip a full unscoped dollar counter")
 					}
 					if a != nil && a.Settle != nil {
 						a.Settle(context.Background(), GateOutcome{})
@@ -108,7 +116,7 @@ func TestSellDollarBudgetNoReserveOrRelease(t *testing.T) {
 	for _, outcome := range []GateOutcome{{Succeeded: true}, {}, {Unknown: true}} {
 		t.Run(strings.ReplaceAll(strings.TrimSpace(strings.Join([]string{boolName(outcome.Succeeded), boolName(outcome.Unknown)}, "-")), " ", ""), func(t *testing.T) {
 			g, s := sellGate(t)
-			c := sellCall(ocToken(t, ocAllLimitsDoc(ocEquity, "100")), ocEquity, `{"symbol":"AAPL","side":"sell","dollar_amount":"20"}`)
+			c := sellCall(ocToken(t, ocLimitDoc(0, ocEquity, "100"), ocLimitDoc(1, ocEquity, "100"), ocLimitDoc(2, ocEquity, "100")), ocEquity, `{"symbol":"AAPL","side":"sell","dollar_amount":"20"}`)
 			a := sellAdmit(t, g, c)
 			if ocRefusalCode(a) != "" {
 				t.Fatal(a.Refusal)
@@ -130,7 +138,7 @@ func boolName(v bool) string {
 }
 
 func TestSellDollarBudgetFallbackAndOtherServices(t *testing.T) {
-	for _, mode := range []string{"nil", "false", "error", "buy", "alpaca", "kalshi", "unknown", "origin-error", "unlisted", "other-tool", "prefix"} {
+	for _, mode := range []string{"nil", "false", "error", "buy", "alpaca", "kalshi", "unknown", "origin-error", "mismatched-original", "unlisted", "other-tool", "prefix"} {
 		t.Run(mode, func(t *testing.T) {
 			g, s := sellGate(t)
 			c := sellCall(ocToken(t, ocLimitDoc(0, ocEquity, "100")), ocEquity, `{"symbol":"AAPL","side":"sell","dollar_amount":"20"}`)
@@ -149,6 +157,8 @@ func TestSellDollarBudgetFallbackAndOtherServices(t *testing.T) {
 				c.Origin = ToolOrigin{}
 			case "origin-error":
 				c.Origin.Err = ErrToolTableUnavailable
+			case "mismatched-original":
+				c.Origin.Original = ocCrypto
 			case "unlisted":
 				c.Origin.Listed = false
 			case "other-tool":
@@ -162,6 +172,9 @@ func TestSellDollarBudgetFallbackAndOtherServices(t *testing.T) {
 			a := sellAdmit(t, g, c)
 			if ocRefusalCode(a) != "" {
 				t.Fatal(a.Refusal)
+			}
+			if a == nil || a.Detail.ClosingSellDollarBudgetExempt {
+				t.Fatal("ordinary sell marked exempt")
 			}
 			if s.reserves != 1 || !ocAllEqual(ocTotals(s.MemoryStore), 20*units) {
 				t.Fatalf("not counted as on base: reserves=%d totals=%v", s.reserves, ocTotals(s.MemoryStore))
@@ -284,9 +297,37 @@ func TestSellDollarBudgetPerOrderAndApprovalUnchanged(t *testing.T) {
 			if ocRefusalCode(a) != toolcontrols.DenialCodeApprovalRequired {
 				t.Fatalf("approval not held at real value: %s", ocRefusalCode(a))
 			}
+			if a.Detail.ClosingSellDollarBudgetExempt || a.Refusal.Detail.ClosingSellDollarBudgetExempt {
+				t.Fatal("approval hold received the exemption marker")
+			}
 			if s.reserves != 0 || s.releases != 0 {
 				t.Fatalf("approval touched dollar store: %d %d", s.reserves, s.releases)
 			}
 		})
 	}
+}
+
+func TestSellDollarBudgetReadOverages(t *testing.T) {
+	g, s := sellGate(t)
+	c := sellCall(ocToken(t, ocAllLimitsDoc(ocEquity, "10")), ocEquity, `{"symbol":"AAPL","side":"sell","dollar_amount":"20"}`)
+	g.DollarBudgetExempt = func(_ context.Context, call GateCall, _ toolcontrols.DollarBudgetOrder) (bool, error) {
+		if !call.ReadOnly {
+			t.Fatal("read-only path requested a writable classification")
+		}
+		return true, nil
+	}
+	over := g.ReadOverages(context.Background(), c)
+	if len(over) != 2 || s.reads != 2 || s.reserves != 0 || s.releases != 0 {
+		t.Fatalf("want only the two symbol overages, with no writes: over=%d, reads=%d, reserves=%d, releases=%d", len(over), s.reads, s.reserves, s.releases)
+	}
+}
+
+func TestSellDollarBudgetMarkerThroughGateChain(t *testing.T) {
+	g, _ := sellGate(t)
+	c := sellCall(ocToken(t, ocLimitDoc(0, ocEquity, "10"), ocLimitDoc(3, ocEquity, "100")), ocEquity, `{"symbol":"AAPL","side":"sell","dollar_amount":"20"}`)
+	a := sellAdmit(t, ChainGates(g, NewApprovalGate(nil, nil)), c)
+	if a == nil || a.Refusal != nil || !ClosingSellDollarBudgetExempt(withGateDetail(context.Background(), a.Detail)) || len(a.Detail.Limits) != 1 {
+		t.Fatal("allowed receipt should show the exemption and exactly the symbol counter that still ran")
+	}
+	a.Settle(context.Background(), GateOutcome{})
 }
