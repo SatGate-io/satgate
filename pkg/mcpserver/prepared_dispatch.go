@@ -83,6 +83,16 @@ func CheckToolFrameRelease(ctx context.Context, wire []byte, recorder DispatchRe
 	return nil
 }
 
+type preparedDispatchSpendKey struct{}
+
+// PreparedDispatchSpendID returns the legacy Spend request identity when an
+// opted-in priced call uses a reversible hold instead. The hold ID still names
+// only this attempt; a budget adapter can retain its existing Spend dedupe key.
+func PreparedDispatchSpendID(ctx context.Context) string {
+	id, _ := ctx.Value(preparedDispatchSpendKey{}).(string)
+	return id
+}
+
 func (p *Proxy) publishPreparedDispatch(ctx context.Context, prep *pendingPreparation) error {
 	if prep == nil || len(prep.work.Receipt) == 0 {
 		return errNoReceipt
