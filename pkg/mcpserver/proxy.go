@@ -1071,316 +1071,453 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// receipt is asked for below: a call has one.
 	spendReceiptTried := false
 
-	if (isObserve || isControl) && budgetID != "" && cost > 0 {
-		// Auto-initialize budget from macaroon caveat if not yet initialized
-		if tokenInfo.BudgetLimit > 0 {
-			_ = p.budget.Initialize(ctx, budgetID, tokenInfo.BudgetLimit)
-		}
-		if p.evidence != nil && isControl {
-			if err := p.evidence.Preflight(ctx); err != nil {
-				log.Error().Err(err).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP evidence preflight failed")
-				return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
-					"error": "proof_unavailable",
-					"tool":  tc.Name,
-				}), nil
-			}
-		}
-		// Sign every action: a priced Control call is held, not debited. The
-		// hold lapses by itself unless the receipt is made and the hold is
-		// committed, so a call whose receipt fails ends uncharged even if
-		// nothing later succeeds. A store with no hold is refused before
-		// anything is taken. Room to keep the amount, should the commit fail
-		// after the call was signed, is set aside first.
-		var (
-			holder     BudgetHolder
-			holdExpiry time.Time
-			slot       *pendingSlot
-		)
-		if p.signEveryAction && (isControl || p.every().holdObserve(ctx, p.budget)) {
-			holder = holdOf(p.budget)
-			if holder == nil {
-				log.Error().Str("tool", receiptTool(tc.Name)).Str("budgetId", budgetID).Msg("sign every action: the budget store offers no hold; refusing the call before any charge")
-				return proofUnavailableResponse(req.ID, tc.Name), nil
-			}
-			if slot = p.every().pending.reserve(kindUncharged); slot == nil {
-				log.Error().Str("tool", receiptTool(tc.Name)).Msg("sign every action: the pending store is full; refusing the call before any charge")
-				// Control, and Observe with a journal installed: the stop is signed.
-				return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailablePendingCapacity, proofUnavailableResponse(req.ID, tc.Name)), nil
-			}
-			defer slot.release()
-		}
-		var result *BudgetResult
-		var err error
-		if holder != nil {
-			holdExpiry = time.Now().Add(p.every().cfg().HoldTTL)
-			result, err = holder.Hold(ctx, budgetID, tc.Name, cost, requestID, p.every().cfg().HoldTTL)
-		} else {
-			result, err = p.budget.Spend(ctx, budgetID, tc.Name, cost, requestID)
-		}
-		eventRequestID = budgetEventRequestID(requestID, result)
-		if err != nil {
-			isBudgetExhausted := result != nil && (result.ErrorCode == "budget_exhausted" || result.ErrorCode == "insufficient_budget")
-
-			if isBudgetExhausted {
-				remaining := int64(0)
-				if result != nil {
-					remaining = result.Remaining
+	admit := func(stage func(context.Context, json.RawMessage) *GateRefusal) (*Response, error) {
+		stageParent := func(prep *pendingPreparation, release func()) *Response {
+			if prep == nil || len(prep.work.Receipt) == 0 {
+				if release != nil {
+					release()
 				}
-				log.Warn().
-					Str("tool", tc.Name).
-					Int64("cost", cost).
-					Int64("remaining", remaining).
-					Str("budgetId", budgetID).
-					Str("mode", mode).
-					Msg("budget exhausted")
-
-				eventType := EventBudgetExhaust
-				if result.ErrorCode == "insufficient_budget" {
-					eventType = EventBudgetInsufficient
+				return proofUnavailableResponse(req.ID, tc.Name)
+			}
+			if refusal := stage(ctx, prep.work.Receipt); refusal != nil {
+				if release != nil {
+					release()
 				}
-				p.events.Publish(Event{
-					Type:      eventType,
-					Timestamp: time.Now(),
-					TokenID:   tokenInfo.TokenID,
-					BudgetID:  budgetID,
-					TenantID:  tenantID,
-					Data: map[string]interface{}{
-						"tool":         tc.Name,
-						"cost":         cost,
-						"remaining":    remaining,
-						"budget_limit": tokenInfo.BudgetLimit,
-						"request_id":   eventRequestID,
-						"policy_mode":  normalizeEnforcementMode(mode),
-						"decision":     "denied",
-						"reason":       result.ErrorCode,
-					},
-				})
+				proofCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.every().cfg().SignTimeout)
+				defer cancel()
+				return p.gateRefusalResponse(proofCtx, req, tokenInfo, tc.Name, refusal)
+			}
+			return nil
+		}
+		preparePolicyAllow := func() *Response {
+			if _, ok := p.evidence.(PendingEvidenceRecorder); !ok || unidentified != nil {
+				return proofUnavailableResponse(req.ID, tc.Name)
+			}
+			parentID := requestID
+			if !p.signEveryAction {
+				// The parent names this attempt, not a legacy Spend
+				// idempotency key that clients may present again.
+				var err error
+				parentID, err = newCallID(callIDPrefix)
+				if err != nil {
+					return proofUnavailableResponse(req.ID, tc.Name)
+				}
+			}
+			provisional := &pendingPreparation{}
+			recCtx := context.WithValue(ctx, pendingPreparationKey{}, provisional)
+			var signErr error
+			allowedEvidence, signErr = p.recordMCPDecision(recCtx, req, tokenInfo, tc.Name, MCPDecision{
+				Decision: "allowed", DecisionReason: "policy_allowed", PolicyMode: normalizeEnforcementMode(mode),
+				RequestID: parentID, BudgetNotEvaluated: true,
+			})
+			if signErr != nil {
+				return proofUnavailableResponse(req.ID, tc.Name)
+			}
+			if stop := stageParent(provisional, nil); stop != nil {
+				return stop
+			}
+			if err := p.publishPreparedDispatch(ctx, provisional); err != nil {
+				return proofUnavailableResponse(req.ID, tc.Name)
+			}
+			return nil
+		}
 
-				if isObserve {
-					// Observe: deducted but never blocks — allows overspend for receipt-backed usage/evidence tracking
-					log.Info().Str("tool", tc.Name).Int64("remaining", remaining).
-						Msg("observe mode: allowing overspend")
-				} else {
-					// Control: block the request, with issuer-anchored evidence when configured.
-					errMsg := "Budget exhausted"
-					errCode := result.ErrorCode
-					if errCode == "insufficient_budget" {
-						errMsg = fmt.Sprintf("Insufficient budget: tool '%s' costs %d credits, %d remaining", tc.Name, cost, remaining)
+		if (isObserve || isControl) && budgetID != "" && cost > 0 {
+			// Auto-initialize budget from macaroon caveat if not yet initialized
+			if tokenInfo.BudgetLimit > 0 {
+				_ = p.budget.Initialize(ctx, budgetID, tokenInfo.BudgetLimit)
+			}
+			if p.evidence != nil && isControl {
+				if err := p.evidence.Preflight(ctx); err != nil {
+					log.Error().Err(err).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP evidence preflight failed")
+					return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
+						"error": "proof_unavailable",
+						"tool":  tc.Name,
+					}), nil
+				}
+			}
+			// A priced call is held, not debited, when its billing receipt must
+			// be staged before release, or under the existing every-action rules. The
+			// hold lapses by itself unless the receipt is made and the hold is
+			// committed, so a call whose receipt fails ends uncharged even if
+			// nothing later succeeds. A store with no hold is refused before
+			// anything is taken. Room to keep the amount, should the commit fail
+			// after the call was signed, is set aside first.
+			var (
+				holder     BudgetHolder
+				holdExpiry time.Time
+				slot       *pendingSlot
+			)
+			var readOnlyObserve bool
+			if b, ok := p.budget.(PendingObserveBudget); ok && stage != nil && isObserve {
+				readOnlyObserve = b.ObserveSpendIsReadOnly(ctx)
+			}
+			if (stage != nil && !readOnlyObserve) || (p.signEveryAction && (isControl || p.every().holdObserve(ctx, p.budget))) {
+				holder = holdOf(p.budget)
+				if holder == nil {
+					log.Error().Str("tool", receiptTool(tc.Name)).Str("budgetId", budgetID).Msg("sign every action: the budget store offers no hold; refusing the call before any charge")
+					return proofUnavailableResponse(req.ID, tc.Name), nil
+				}
+				if slot = p.every().pending.reserve(kindUncharged); slot == nil {
+					log.Error().Str("tool", receiptTool(tc.Name)).Msg("sign every action: the pending store is full; refusing the call before any charge")
+					// Control, and Observe with a journal installed: the stop is signed.
+					return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailablePendingCapacity, proofUnavailableResponse(req.ID, tc.Name)), nil
+				}
+				defer slot.release()
+			}
+			var result *BudgetResult
+			var err error
+			parentID := ""
+			holdCtx := ctx
+			if stage != nil && !p.signEveryAction {
+				// Never share the hold or signed parent between attempts, even
+				// if the budget adapter dedupes on the existing Spend identity.
+				parentID, err = newCallID(callIDPrefix)
+				if err != nil {
+					return proofUnavailableResponse(req.ID, tc.Name), nil
+				}
+				if holder != nil {
+					holdCtx = context.WithValue(ctx, preparedDispatchSpendKey{}, requestID)
+					requestID = parentID
+				}
+			}
+			if holder != nil {
+				holdExpiry = time.Now().Add(p.every().cfg().HoldTTL)
+				result, err = holder.Hold(holdCtx, budgetID, tc.Name, cost, requestID, p.every().cfg().HoldTTL)
+			} else {
+				// On the staged path only explicitly read-only Observe reaches Spend.
+				result, err = p.budget.Spend(ctx, budgetID, tc.Name, cost, requestID)
+			}
+			eventRequestID = budgetEventRequestID(requestID, result)
+			if err != nil {
+				isBudgetExhausted := result != nil && (result.ErrorCode == "budget_exhausted" || result.ErrorCode == "insufficient_budget")
+				duplicateHold := stage != nil && errors.Is(err, ErrHoldIDInUse)
+				if stage != nil && holder != nil && !isBudgetExhausted && !duplicateHold {
+					// A lost Hold response can leave an open hold. There is
+					// never a settlement instruction on this path.
+					p.every().release(ctx, holder, budgetID, requestID, cost)
+				}
+
+				if isBudgetExhausted {
+					remaining := int64(0)
+					if result != nil {
+						remaining = result.Remaining
 					}
-					evidence, evidenceErr := p.recordMCPDecision(ctx, req, tokenInfo, tc.Name, MCPDecision{
-						Decision:         "denied",
-						DecisionReason:   errCode,
+					log.Warn().
+						Str("tool", tc.Name).
+						Int64("cost", cost).
+						Int64("remaining", remaining).
+						Str("budgetId", budgetID).
+						Str("mode", mode).
+						Msg("budget exhausted")
+
+					eventType := EventBudgetExhaust
+					if result.ErrorCode == "insufficient_budget" {
+						eventType = EventBudgetInsufficient
+					}
+					p.events.Publish(Event{
+						Type:      eventType,
+						Timestamp: time.Now(),
+						TokenID:   tokenInfo.TokenID,
+						BudgetID:  budgetID,
+						TenantID:  tenantID,
+						Data: map[string]interface{}{
+							"tool":         tc.Name,
+							"cost":         cost,
+							"remaining":    remaining,
+							"budget_limit": tokenInfo.BudgetLimit,
+							"request_id":   eventRequestID,
+							"policy_mode":  normalizeEnforcementMode(mode),
+							"decision":     "denied",
+							"reason":       result.ErrorCode,
+						},
+					})
+
+					if isObserve {
+						// Observe: deducted but never blocks — allows overspend for receipt-backed usage/evidence tracking
+						log.Info().Str("tool", tc.Name).Int64("remaining", remaining).
+							Msg("observe mode: allowing overspend")
+					} else {
+						// Control: block the request, with issuer-anchored evidence when configured.
+						errMsg := "Budget exhausted"
+						errCode := result.ErrorCode
+						if errCode == "insufficient_budget" {
+							errMsg = fmt.Sprintf("Insufficient budget: tool '%s' costs %d credits, %d remaining", tc.Name, cost, remaining)
+						}
+						evidence, evidenceErr := p.recordMCPDecision(ctx, req, tokenInfo, tc.Name, MCPDecision{
+							Decision:         "denied",
+							DecisionReason:   errCode,
+							PolicyMode:       normalizeEnforcementMode(mode),
+							CostCredits:      cost,
+							RemainingCredits: remaining,
+							RequestID:        eventRequestID,
+						})
+						if evidenceErr != nil {
+							log.Error().Err(evidenceErr).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP denial evidence recording failed")
+							return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
+								"error": "proof_unavailable",
+								"tool":  tc.Name,
+							}), nil
+						}
+						data := map[string]interface{}{
+							"error":             errCode,
+							"tool":              tc.Name,
+							"cost_credits":      cost,
+							"remaining_credits": remaining,
+							"token_id":          tokenInfo.TokenID,
+							"budget_id":         budgetID,
+						}
+						mergeEvidenceData(data, evidence)
+						return NewErrorResponseWithData(req.ID, CodeBudgetExhausted, errMsg, data), nil
+					}
+				} else {
+					// Backend failure (Redis down, network error, etc.)
+					log.Error().Err(err).
+						Str("tool", tc.Name).
+						Str("budgetId", budgetID).
+						Str("failMode", p.config.Budget.FailMode).
+						Msg("budget backend error")
+
+					if !duplicateHold && (isObserve || p.config.Budget.FailMode == "open") {
+						// Observe always fails open; Control respects failMode config
+						log.Warn().Str("tool", tc.Name).Str("mode", mode).
+							Msg("allowing despite budget backend error")
+					} else {
+						return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailableBudgetBackend, NewErrorResponseWithData(req.ID, CodeInternalError, "Budget service unavailable", map[string]interface{}{
+							"error":    "budget_backend_error",
+							"tool":     tc.Name,
+							"failMode": "closed",
+						})), nil
+					}
+				}
+			} else if result != nil {
+				logSpend := func() {
+					log.Info().
+						Str("tool", tc.Name).
+						Int64("cost", cost).
+						Int64("remaining", result.Remaining).
+						Str("budgetId", budgetID).
+						Str("mode", mode).
+						Msg("budget spent")
+				}
+				if stage == nil {
+					logSpend()
+				}
+
+				publishSpend := func() {
+					if stage != nil {
+						logSpend()
+					}
+					p.events.Publish(Event{
+						Type:      EventBudgetSpend,
+						Timestamp: time.Now(),
+						TokenID:   tokenInfo.TokenID,
+						BudgetID:  budgetID,
+						TenantID:  tenantID,
+						Data:      budgetSpendEventData(tc.Name, cost, result.Remaining, tokenInfo.BudgetLimit, eventRequestID, requestID, mode),
+					})
+				}
+				if holder == nil && stage == nil {
+					publishSpend()
+				}
+
+				var evidenceErr error
+				spendReceiptTried = true
+				recCtx := ctx
+				var prep *pendingPreparation
+				// With no durable journal the staged receipt is still sign-only.
+				// Only the original durable preparation may authorize settlement.
+				var signed *pendingPreparation
+				if holder != nil {
+					recCtx = withHoldExpiry(ctx, holdExpiry)
+					var perr error
+					recCtx, prep, perr = p.every().preparePending(recCtx, PendingRecord{TokenID: tokenInfo.TokenID, TenantID: tenantID, BudgetID: budgetID, Method: MethodToolsCall, Tool: receiptTool(tc.Name), RequestID: requestID, Amount: cost})
+					if perr != nil {
+						p.every().release(ctx, holder, budgetID, requestID, cost)
+						stopped := proofUnavailableResponse(req.ID, tc.Name)
+						var budgetErr *pendingBudgetError
+						if errors.As(perr, &budgetErr) {
+							// The budget store could not prepare the held
+							// amount's entry. Nothing was signed; the stop is,
+							// after the release: budget_backend_error whether
+							// or not the release confirmed the hold gone.
+							stopped = p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailableBudgetBackend, stopped)
+						}
+						return stopped, nil
+					}
+					signed = prep
+				}
+				release := func() {
+					if holder != nil {
+						p.every().release(ctx, holder, budgetID, requestID, cost)
+					}
+				}
+				if stage != nil && signed == nil {
+					if _, ok := p.evidence.(PendingEvidenceRecorder); !ok {
+						release()
+						return proofUnavailableResponse(req.ID, tc.Name), nil
+					}
+					signed = &pendingPreparation{}
+					recCtx = context.WithValue(recCtx, pendingPreparationKey{}, signed)
+				}
+				if parentID == "" {
+					parentID = eventRequestID
+				}
+				if unidentified != nil {
+					evidenceErr = unidentified
+				} else {
+					allowedEvidence, evidenceErr = p.recordMCPDecision(recCtx, req, tokenInfo, tc.Name, MCPDecision{
+						Decision:         "allowed",
+						DecisionReason:   "budget_authorized",
 						PolicyMode:       normalizeEnforcementMode(mode),
 						CostCredits:      cost,
-						RemainingCredits: remaining,
-						RequestID:        eventRequestID,
+						RemainingCredits: result.Remaining,
+						RequestID:        parentID,
 					})
-					if evidenceErr != nil {
-						log.Error().Err(evidenceErr).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP denial evidence recording failed")
+				}
+				if stage != nil && evidenceErr == nil {
+					if stop := stageParent(signed, release); stop != nil {
+						return stop, nil
+					}
+					if prep == nil {
+						evidenceErr = p.publishPreparedDispatch(ctx, signed)
+					}
+				}
+				if evidenceErr != nil {
+					log.Error().Err(evidenceErr).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP allowed evidence recording failed")
+					if stage != nil || (holder != nil && isControl) {
+						// The hold is let go of, on a context of its own. If that
+						// fails too the hold lapses by itself: nothing more has to
+						// succeed for this call to end uncharged. Nothing is sent.
+						release()
 						return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
 							"error": "proof_unavailable",
 							"tool":  tc.Name,
 						}), nil
 					}
-					data := map[string]interface{}{
-						"error":             errCode,
-						"tool":              tc.Name,
-						"cost_credits":      cost,
-						"remaining_credits": remaining,
-						"token_id":          tokenInfo.TokenID,
-						"budget_id":         budgetID,
+					// Observe lets the call through with no receipt (today's
+					// behaviour); with the switch on the miss is reported, once.
+					if !isControl {
+						if err := p.reportObserveMiss(recCtx, tokenInfo, MethodToolsCall, tc.Name, mode); err != nil {
+							released := false
+							if holder != nil && !errors.Is(err, ErrPendingOutcomeUnknown) {
+								released = p.every().release(ctx, holder, budgetID, requestID, cost)
+							}
+							stopped := pendingFailureResponse(req.ID, tc.Name, err)
+							if prep != nil && errors.Is(err, ErrPendingNotStored) {
+								// The receipt was only prepared, never published,
+								// and the hold is let go of: the stop is signed,
+								// budget_backend_error if the hold is not
+								// confirmed gone (it lapses).
+								stopped = p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, heldStop(released, unavailablePendingCapacity), stopped)
+							}
+							return stopped, nil
+						}
 					}
-					mergeEvidenceData(data, evidence)
-					return NewErrorResponseWithData(req.ID, CodeBudgetExhausted, errMsg, data), nil
-				}
-			} else {
-				// Backend failure (Redis down, network error, etc.)
-				log.Error().Err(err).
-					Str("tool", tc.Name).
-					Str("budgetId", budgetID).
-					Str("failMode", p.config.Budget.FailMode).
-					Msg("budget backend error")
-
-				if isObserve || p.config.Budget.FailMode == "open" {
-					// Observe always fails open; Control respects failMode config
-					log.Warn().Str("tool", tc.Name).Str("mode", mode).
-						Msg("allowing despite budget backend error")
-				} else {
-					return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailableBudgetBackend, NewErrorResponseWithData(req.ID, CodeInternalError, "Budget service unavailable", map[string]interface{}{
-						"error":    "budget_backend_error",
-						"tool":     tc.Name,
-						"failMode": "closed",
-					})), nil
-				}
-			}
-		} else if result != nil {
-			log.Info().
-				Str("tool", tc.Name).
-				Int64("cost", cost).
-				Int64("remaining", result.Remaining).
-				Str("budgetId", budgetID).
-				Str("mode", mode).
-				Msg("budget spent")
-
-			publishSpend := func() {
-				p.events.Publish(Event{
-					Type:      EventBudgetSpend,
-					Timestamp: time.Now(),
-					TokenID:   tokenInfo.TokenID,
-					BudgetID:  budgetID,
-					TenantID:  tenantID,
-					Data:      budgetSpendEventData(tc.Name, cost, result.Remaining, tokenInfo.BudgetLimit, eventRequestID, requestID, mode),
-				})
-			}
-			if holder == nil {
-				publishSpend()
-			}
-
-			var evidenceErr error
-			spendReceiptTried = true
-			recCtx := ctx
-			var prep *pendingPreparation
-			if holder != nil {
-				recCtx = withHoldExpiry(ctx, holdExpiry)
-				var perr error
-				recCtx, prep, perr = p.every().preparePending(recCtx, PendingRecord{TokenID: tokenInfo.TokenID, TenantID: tenantID, BudgetID: budgetID, Method: MethodToolsCall, Tool: receiptTool(tc.Name), RequestID: requestID, Amount: cost})
-				if perr != nil {
-					p.every().release(ctx, holder, budgetID, requestID, cost)
-					stopped := proofUnavailableResponse(req.ID, tc.Name)
-					var budgetErr *pendingBudgetError
-					if errors.As(perr, &budgetErr) {
-						// The budget store could not prepare the held
-						// amount's entry. Nothing was signed; the stop is,
-						// after the release: budget_backend_error whether
-						// or not the release confirmed the hold gone.
-						stopped = p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailableBudgetBackend, stopped)
+					if isControl {
+						p.compensateMCPSpend(ctx, budgetID, eventRequestID, cost)
+						return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
+							"error": "proof_unavailable",
+							"tool":  tc.Name,
+						}), nil
 					}
+				} else if holder != nil && prep != nil {
+					stored, perr := p.every().keepPrepared(ctx, prep)
+					if !stored {
+						if errors.Is(perr, ErrPendingOutcomeUnknown) {
+							// The answer stays outcome_unknown; the call is kept
+							// until the journal can tell (unknownOutcome).
+							p.keepUnknownPrepared(ctx, tokenInfo, MethodToolsCall, tc.Name, mode, slot, prep, func(c context.Context) {
+								p.every().release(c, holder, budgetID, requestID, cost)
+							})
+							return pendingFailureResponse(req.ID, tc.Name, perr), nil
+						}
+						released := p.every().release(ctx, holder, budgetID, requestID, cost)
+						// The receipt was only prepared, never published, and
+						// the journal definitely did not keep it: the hold is
+						// let go of and the stop is signed, budget_backend_error
+						// if the hold is not confirmed gone (it lapses).
+						return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, heldStop(released, unavailablePendingCapacity), proofUnavailableResponse(req.ID, tc.Name)), nil
+					}
+					if perr != nil {
+						log.Warn().Msg("signed call is durably pending settlement")
+					} else {
+						publishSpend()
+					}
+				} else if holder != nil {
+					// Signed. Now the hold becomes the debit, and only then does
+					// the call go out. If the commit fails the call still goes
+					// ahead: it already has a signed allowed receipt, and refusing
+					// it would make that receipt false. The hold lapses, so the
+					// amount is never charged; it is kept, by tenant, key, tool
+					// and minute, for reconciliation, once.
+					if cerr := p.every().commit(ctx, holder, budgetID, requestID); cerr != nil {
+						log.Error().Err(cerr).Str("tool", receiptTool(tc.Name)).Str("budgetId", budgetID).Msg("budget hold could not be committed after the call was signed; the call goes ahead uncharged")
+						p.every().keepUncharged(slot, tokenInfo.TokenID, tenantID, budgetID, MethodToolsCall, tc.Name, requestID, cost)
+					} else {
+						publishSpend()
+					}
+				} else if stage != nil {
+					publishSpend()
+				}
+			}
+		}
+
+		// Sign every action: a call that every check passed and that no earlier
+		// step signed (a free tool, a key with no budget, an Observe call over
+		// budget) gets its one receipt now, before it is passed on. A call the
+		// spend path signed already has its receipt (budget_authorized, with the
+		// cost and the balance) and gets no second one.
+		if stage != nil && !spendReceiptTried {
+			if stop := preparePolicyAllow(); stop != nil {
+				return stop, nil
+			}
+		}
+
+		if p.signEveryAction && allowedEvidence == nil && !spendReceiptTried {
+			if unidentified != nil {
+				if stopped := p.receiptFailed(ctx, req, tokenInfo, MethodToolsCall, tc.Name, mode, unidentified, "identity"); stopped != nil {
 					return stopped, nil
 				}
-			}
-			if unidentified != nil {
-				evidenceErr = unidentified
 			} else {
-				allowedEvidence, evidenceErr = p.recordMCPDecision(recCtx, req, tokenInfo, tc.Name, MCPDecision{
-					Decision:         "allowed",
-					DecisionReason:   "budget_authorized",
-					PolicyMode:       normalizeEnforcementMode(mode),
-					CostCredits:      cost,
-					RemainingCredits: result.Remaining,
-					RequestID:        eventRequestID,
-				})
-			}
-			if evidenceErr != nil {
-				log.Error().Err(evidenceErr).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP allowed evidence recording failed")
-				if holder != nil && isControl {
-					// The hold is let go of, on a context of its own. If that
-					// fails too the hold lapses by itself: nothing more has to
-					// succeed for this call to end uncharged. Nothing is sent.
-					p.every().release(ctx, holder, budgetID, requestID, cost)
-					return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
-						"error": "proof_unavailable",
-						"tool":  tc.Name,
-					}), nil
+				ev, stopped := p.signAllowed(ctx, req, tokenInfo, MethodToolsCall, tc.Name, eventRequestID, mode)
+				if stopped != nil {
+					return stopped, nil
 				}
-				// Observe lets the call through with no receipt (today's
-				// behaviour); with the switch on the miss is reported, once.
-				if !isControl {
-					if err := p.reportObserveMiss(recCtx, tokenInfo, MethodToolsCall, tc.Name, mode); err != nil {
-						released := false
-						if holder != nil && !errors.Is(err, ErrPendingOutcomeUnknown) {
-							released = p.every().release(ctx, holder, budgetID, requestID, cost)
-						}
-						stopped := pendingFailureResponse(req.ID, tc.Name, err)
-						if prep != nil && errors.Is(err, ErrPendingNotStored) {
-							// The receipt was only prepared, never published,
-							// and the hold is let go of: the stop is signed,
-							// budget_backend_error if the hold is not
-							// confirmed gone (it lapses).
-							stopped = p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, heldStop(released, unavailablePendingCapacity), stopped)
-						}
-						return stopped, nil
-					}
-				}
-				if isControl {
-					p.compensateMCPSpend(ctx, budgetID, eventRequestID, cost)
-					return NewErrorResponseWithData(req.ID, CodeInternalError, "Evidence proof unavailable", map[string]interface{}{
-						"error": "proof_unavailable",
-						"tool":  tc.Name,
-					}), nil
-				}
-			} else if holder != nil && prep != nil {
-				stored, perr := p.every().keepPrepared(ctx, prep)
-				if !stored {
-					if errors.Is(perr, ErrPendingOutcomeUnknown) {
-						// The answer stays outcome_unknown; the call is kept
-						// until the journal can tell (unknownOutcome).
-						p.keepUnknownPrepared(ctx, tokenInfo, MethodToolsCall, tc.Name, mode, slot, prep, func(c context.Context) {
-							p.every().release(c, holder, budgetID, requestID, cost)
-						})
-						return pendingFailureResponse(req.ID, tc.Name, perr), nil
-					}
-					released := p.every().release(ctx, holder, budgetID, requestID, cost)
-					// The receipt was only prepared, never published, and
-					// the journal definitely did not keep it: the hold is
-					// let go of and the stop is signed, budget_backend_error
-					// if the hold is not confirmed gone (it lapses).
-					return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, heldStop(released, unavailablePendingCapacity), proofUnavailableResponse(req.ID, tc.Name)), nil
-				}
-				if perr != nil {
-					log.Warn().Msg("signed call is durably pending settlement")
-				} else {
-					publishSpend()
-				}
-			} else if holder != nil {
-				// Signed. Now the hold becomes the debit, and only then does
-				// the call go out. If the commit fails the call still goes
-				// ahead: it already has a signed allowed receipt, and refusing
-				// it would make that receipt false. The hold lapses, so the
-				// amount is never charged; it is kept, by tenant, key, tool
-				// and minute, for reconciliation, once.
-				if cerr := p.every().commit(ctx, holder, budgetID, requestID); cerr != nil {
-					log.Error().Err(cerr).Str("tool", receiptTool(tc.Name)).Str("budgetId", budgetID).Msg("budget hold could not be committed after the call was signed; the call goes ahead uncharged")
-					p.every().keepUncharged(slot, tokenInfo.TokenID, tenantID, budgetID, MethodToolsCall, tc.Name, requestID, cost)
-				} else {
-					publishSpend()
-				}
+				allowedEvidence = ev
 			}
 		}
+
+		// Publish tool call event
+		p.events.Publish(Event{
+			Type:      EventToolCall,
+			Timestamp: time.Now(),
+			TokenID:   tokenInfo.TokenID,
+			BudgetID:  budgetID,
+			TenantID:  tenantID,
+			Data: map[string]interface{}{
+				"tool":        tc.Name,
+				"cost":        cost,
+				"enforcement": normalizeEnforcementMode(mode),
+				"request_id":  eventRequestID,
+			},
+		})
+		return nil, nil
 	}
 
-	// Sign every action: a call that every check passed and that no earlier
-	// step signed (a free tool, a key with no budget, an Observe call over
-	// budget) gets its one receipt now, before it is passed on. A call the
-	// spend path signed already has its receipt (budget_authorized, with the
-	// cost and the balance) and gets no second one.
-	if p.signEveryAction && allowedEvidence == nil && !spendReceiptTried {
-		if unidentified != nil {
-			if stopped := p.receiptFailed(ctx, req, tokenInfo, MethodToolsCall, tc.Name, mode, unidentified, "identity"); stopped != nil {
-				return stopped, nil
-			}
-		} else {
-			ev, stopped := p.signAllowed(ctx, req, tokenInfo, MethodToolsCall, tc.Name, eventRequestID, mode)
-			if stopped != nil {
-				return stopped, nil
-			}
-			allowedEvidence = ev
-		}
+	var staged *preparedDispatch
+	// With every-action off, only the priced recording path can have a
+	// same-call allow parent. Retain the unpriced no-receipt path in that mode.
+	recordsAllow := p.signEveryAction || (p.evidence != nil && (isObserve || isControl) && budgetID != "" && cost > 0)
+	if router, ok := p.router.(PreparedDispatchRouter); ok && recordsAllow && router.RequiresPreparedDispatch(ctx, tenantID, tc.Name) {
+		staged = &preparedDispatch{run: func(stage func(context.Context, json.RawMessage) *GateRefusal) *Response {
+			stop, _ := admit(stage)
+			return stop
+		}}
+		ctx = context.WithValue(ctx, preparedDispatchKey{}, staged)
+	} else if stop, err := admit(nil); stop != nil || err != nil {
+		return stop, err
 	}
-
-	// Publish tool call event
-	p.events.Publish(Event{
-		Type:      EventToolCall,
-		Timestamp: time.Now(),
-		TokenID:   tokenInfo.TokenID,
-		BudgetID:  budgetID,
-		TenantID:  tenantID,
-		Data: map[string]interface{}{
-			"tool":        tc.Name,
-			"cost":        cost,
-			"enforcement": normalizeEnforcementMode(mode),
-			"request_id":  eventRequestID,
-		},
-	})
 
 	// Forward to upstream
 	timeout := 30 * time.Second
@@ -1392,6 +1529,12 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// before any router sees them, and removed again by every UpstreamManager
 	// as it writes to an upstream (see upstream_hygiene.go).
 	resp, err = p.router.ForwardToolCallForTenant(ctx, tenantID, tc.Name, withoutMetaToken(req.Params), timeout)
+	if staged != nil && staged.refused != nil {
+		// The frozen tools/call could not pass the release boundary. Do not
+		// let discovery traffic on this context (e.g. a one-shot session's
+		// initialize and tools/list) classify the refused call as sent.
+		return staged.refused, nil
+	}
 	// What the router returned, as the gate must read it: the reply below is
 	// rewritten into a JSON-RPC error on a transport failure, which would
 	// otherwise look like an answer from the upstream.
@@ -1541,13 +1684,14 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 	}
 	var ev *MCPEvidence
 	var err error
-	if p.signEveryAction {
+	prep, _ := ctx.Value(pendingPreparationKey{}).(*pendingPreparation)
+	if p.signEveryAction || prep != nil {
 		// Under the signing time limit, which is shorter than a hold's.
 		ev, err = p.every().record(ctx, p.evidence, decision)
 	} else {
 		ev, err = p.evidence.RecordMCPDecision(ctx, decision)
 	}
-	if p.signEveryAction && err == nil && (ev == nil || ev.ReceiptID == "") {
+	if (p.signEveryAction || prep != nil) && err == nil && (ev == nil || ev.ReceiptID == "") {
 		// An empty answer is not a receipt (see recordIdentifiedDecision).
 		return nil, errNoReceipt
 	}

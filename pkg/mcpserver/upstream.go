@@ -764,11 +764,12 @@ func (m *UpstreamManager) sendRequest(ctx context.Context, client *UpstreamClien
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}
 	if method == MethodToolsCall {
+		var recorder DispatchRecorder
 		if r := m.dispatchRecorder.Load(); r != nil {
-			if err := (*r).BeforeRelease(ctx, bytes.Clone(data)); err != nil {
-				return nil, err
-			}
-			data = bytes.Clone(data)
+			recorder = *r
+		}
+		if err := CheckToolFrameRelease(ctx, data, recorder); err != nil {
+			return nil, err
 		}
 	}
 
