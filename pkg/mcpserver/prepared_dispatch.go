@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 // PreparedDispatchRouter opts a signed tool call into pre-charge dispatch
@@ -14,6 +17,69 @@ import (
 // frame, honor its error, and send that same frame at most once.
 type PreparedDispatchRouter interface {
 	RequiresPreparedDispatch(ctx context.Context, tenantID, tool string) bool
+}
+
+// PreparedEntryRouter opts a pinned route into a hold that is only settled
+// once its own write boundary is entered. Unlike PreparedDispatchRouter, it
+// does not turn a router's refusal into a policy denial. The router must use
+// the handshake synchronously on the forwarding goroutine and must not write
+// until EnterPreparedDispatch succeeds.
+type PreparedEntryRouter interface {
+	RequiresPreparedEntry(ctx context.Context, tenantID, tool string) bool
+}
+
+type preparedEntryKey struct{}
+
+type preparedEntry struct {
+	receipt json.RawMessage
+	wire    []byte
+	enterBy time.Time
+	entered bool
+	closed  bool
+	finish  func(entered bool) bool // reports whether receipt handles may be delivered
+}
+
+func preparedEntryFrom(ctx context.Context) *preparedEntry {
+	state, _ := ctx.Value(preparedEntryKey{}).(*preparedEntry)
+	return state
+}
+
+// PreparedEntryRequired reports whether the proxy selected the owned boundary.
+func PreparedEntryRequired(ctx context.Context) bool { return preparedEntryFrom(ctx) != nil }
+
+// PreparedEntryReceipt returns a private copy of the provisional signed allow
+// for route preparation (e.g. to name it in a reservation). It is not a
+// published receipt and must not be delivered to the caller by the router.
+func PreparedEntryReceipt(ctx context.Context) json.RawMessage {
+	if state := preparedEntryFrom(ctx); state != nil && !state.closed && !state.entered {
+		return bytes.Clone(state.receipt)
+	}
+	return nil
+}
+
+// FreezePreparedEntry freezes the final prepared tools/call frame, after
+// route-specific rewriting but before the router's last local guards.
+func FreezePreparedEntry(ctx context.Context, wire []byte) error {
+	state := preparedEntryFrom(ctx)
+	if state == nil || state.closed || state.wire != nil || len(state.receipt) == 0 || len(wire) == 0 {
+		return errPreparedDispatch
+	}
+	state.wire = bytes.Clone(wire)
+	return nil
+}
+
+// EnterPreparedDispatch marks the single possible write of the frozen frame.
+// Call it after the last local guard, immediately before the first possible
+// write. It does no I/O. After success, do not retry or change the frame, even
+// if the write fails. The proxy finishes billing when the router returns.
+func EnterPreparedDispatch(ctx context.Context, wire []byte) error {
+	state := preparedEntryFrom(ctx)
+	if state == nil || state.closed || state.entered || state.wire == nil || !bytes.Equal(wire, state.wire) ||
+		ctx.Err() != nil || (!state.enterBy.IsZero() && !time.Now().Before(state.enterBy)) {
+		return errPreparedDispatch
+	}
+	state.entered = true
+	return nil
 }
 
 type preparedDispatchKey struct{}
@@ -104,4 +170,39 @@ func (p *Proxy) publishPreparedDispatch(ctx context.Context, prep *pendingPrepar
 	ctx, cancel := context.WithTimeout(ctx, p.every().cfg().SignTimeout)
 	defer cancel()
 	return recorder.PublishPendingDecision(ctx, prep.work.Receipt)
+}
+
+func (p *Proxy) publishEnteredDecision(ctx context.Context, prep *pendingPreparation) bool {
+	if err := p.publishPreparedDispatch(context.WithoutCancel(ctx), prep); err != nil {
+		log.Error().Err(err).Msg("entered dispatch could not publish its decision")
+		return false
+	}
+	return true
+}
+
+// Save and process the same durable work as ordinary held calls. Do not use
+// ResolveSave here: it can tombstone a missing row, but entry cannot be undone.
+func (ea *everyAction) storeEnteredDispatch(ctx context.Context, w PendingWork) (bool, error) {
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), ea.cfg().CommitTimeout)
+	defer cancel()
+	if err := ea.durable.Save(c, w); err != nil {
+		return false, err
+	}
+	_, err := ea.durable.Process(c, w.Record.ID, ea.resolveDurable)
+	return true, err
+}
+
+// Retry the same immutable work in the slot reserved before taking the hold.
+// known skips ResolveSave; no request context or release callback is kept.
+func (ea *everyAction) keepEnteredDispatch(slot *pendingSlot, prep *pendingPreparation) {
+	w := prep.work
+	u := &unknownOutcome{known: true}
+	u.absent = func(ctx context.Context, _ PendingRecord) error {
+		stored, err := ea.storeEnteredDispatch(ctx, w)
+		if stored {
+			return nil // the durable store owns any remaining effect retries
+		}
+		return err
+	}
+	ea.keepUnknown(slot, w.Record, u)
 }

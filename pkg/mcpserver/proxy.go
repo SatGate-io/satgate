@@ -1071,7 +1071,10 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// receipt is asked for below: a call has one.
 	spendReceiptTried := false
 
+	var owned *preparedEntry
+	var ownedSlot *pendingSlot
 	admit := func(stage func(context.Context, json.RawMessage) *GateRefusal) (*Response, error) {
+		prepared := stage != nil || owned != nil
 		stageParent := func(prep *pendingPreparation, release func()) *Response {
 			if prep == nil || len(prep.work.Receipt) == 0 {
 				if release != nil {
@@ -1113,6 +1116,16 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 			if signErr != nil {
 				return proofUnavailableResponse(req.ID, tc.Name)
 			}
+			if owned != nil {
+				if len(provisional.work.Receipt) == 0 {
+					return proofUnavailableResponse(req.ID, tc.Name)
+				}
+				owned.receipt = provisional.work.Receipt
+				owned.finish = func(entered bool) bool {
+					return entered && p.publishEnteredDecision(ctx, provisional)
+				}
+				return nil
+			}
 			if stop := stageParent(provisional, nil); stop != nil {
 				return stop
 			}
@@ -1149,10 +1162,10 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 				slot       *pendingSlot
 			)
 			var readOnlyObserve bool
-			if b, ok := p.budget.(PendingObserveBudget); ok && stage != nil && isObserve {
+			if b, ok := p.budget.(PendingObserveBudget); ok && prepared && isObserve {
 				readOnlyObserve = b.ObserveSpendIsReadOnly(ctx)
 			}
-			if (stage != nil && !readOnlyObserve) || (p.signEveryAction && (isControl || p.every().holdObserve(ctx, p.budget))) {
+			if (prepared && !readOnlyObserve) || (p.signEveryAction && (isControl || p.every().holdObserve(ctx, p.budget))) {
 				holder = holdOf(p.budget)
 				if holder == nil {
 					log.Error().Str("tool", receiptTool(tc.Name)).Str("budgetId", budgetID).Msg("sign every action: the budget store offers no hold; refusing the call before any charge")
@@ -1163,13 +1176,17 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 					// Control, and Observe with a journal installed: the stop is signed.
 					return p.refuseUnavailableCheck(ctx, tokenInfo, tc.Name, unavailablePendingCapacity, proofUnavailableResponse(req.ID, tc.Name)), nil
 				}
-				defer slot.release()
+				if owned == nil {
+					defer slot.release()
+				} else {
+					ownedSlot = slot
+				}
 			}
 			var result *BudgetResult
 			var err error
 			parentID := ""
 			holdCtx := ctx
-			if stage != nil && !p.signEveryAction {
+			if prepared && !p.signEveryAction {
 				// Never share the hold or signed parent between attempts, even
 				// if the budget adapter dedupes on the existing Spend identity.
 				parentID, err = newCallID(callIDPrefix)
@@ -1191,8 +1208,8 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 			eventRequestID = budgetEventRequestID(requestID, result)
 			if err != nil {
 				isBudgetExhausted := result != nil && (result.ErrorCode == "budget_exhausted" || result.ErrorCode == "insufficient_budget")
-				duplicateHold := stage != nil && errors.Is(err, ErrHoldIDInUse)
-				if stage != nil && holder != nil && !isBudgetExhausted && !duplicateHold {
+				duplicateHold := prepared && errors.Is(err, ErrHoldIDInUse)
+				if prepared && holder != nil && !isBudgetExhausted && !duplicateHold {
 					// A lost Hold response can leave an open hold. There is
 					// never a settlement instruction on this path.
 					p.every().release(ctx, holder, budgetID, requestID, cost)
@@ -1290,6 +1307,9 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						})), nil
 					}
 				}
+			} else if owned != nil && holder != nil && (result == nil || !result.Allowed) {
+				p.every().release(ctx, holder, budgetID, requestID, cost)
+				return proofUnavailableResponse(req.ID, tc.Name), nil
 			} else if result != nil {
 				logSpend := func() {
 					log.Info().
@@ -1300,12 +1320,12 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						Str("mode", mode).
 						Msg("budget spent")
 				}
-				if stage == nil {
+				if !prepared {
 					logSpend()
 				}
 
 				publishSpend := func() {
-					if stage != nil {
+					if prepared {
 						logSpend()
 					}
 					p.events.Publish(Event{
@@ -1317,7 +1337,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						Data:      budgetSpendEventData(tc.Name, cost, result.Remaining, tokenInfo.BudgetLimit, eventRequestID, requestID, mode),
 					})
 				}
-				if holder == nil && stage == nil {
+				if holder == nil && !prepared {
 					publishSpend()
 				}
 
@@ -1352,7 +1372,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						p.every().release(ctx, holder, budgetID, requestID, cost)
 					}
 				}
-				if stage != nil && signed == nil {
+				if prepared && signed == nil {
 					if _, ok := p.evidence.(PendingEvidenceRecorder); !ok {
 						release()
 						return proofUnavailableResponse(req.ID, tc.Name), nil
@@ -1383,9 +1403,12 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						evidenceErr = p.publishPreparedDispatch(ctx, signed)
 					}
 				}
+				if owned != nil && evidenceErr == nil && len(signed.work.Receipt) == 0 {
+					evidenceErr = errNoReceipt
+				}
 				if evidenceErr != nil {
 					log.Error().Err(evidenceErr).Str("tool", tc.Name).Str("budgetId", budgetID).Msg("MCP allowed evidence recording failed")
-					if stage != nil || (holder != nil && isControl) {
+					if prepared || (holder != nil && isControl) {
 						// The hold is let go of, on a context of its own. If that
 						// fails too the hold lapses by itself: nothing more has to
 						// succeed for this call to end uncharged. Nothing is sent.
@@ -1420,6 +1443,36 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 							"error": "proof_unavailable",
 							"tool":  tc.Name,
 						}), nil
+					}
+				} else if owned != nil {
+					owned.receipt = signed.work.Receipt
+					if holder != nil {
+						owned.enterBy = holdExpiry.Add(-p.every().cfg().CommitTimeout)
+					}
+					owned.finish = func(entered bool) bool {
+						if !entered {
+							release()
+							return false
+						}
+						if prep != nil {
+							stored, err := p.every().storeEnteredDispatch(ctx, prep.work)
+							if !stored {
+								p.every().keepEnteredDispatch(slot, prep)
+							} else if err == nil {
+								publishSpend()
+							}
+							return stored && err == nil
+						}
+						published := p.publishEnteredDecision(ctx, signed)
+						if holder != nil {
+							if err := p.every().commit(ctx, holder, budgetID, requestID); err != nil {
+								log.Error().Err(err).Msg("entered dispatch could not commit its hold")
+								p.every().keepUncharged(slot, tokenInfo.TokenID, tenantID, budgetID, MethodToolsCall, tc.Name, requestID, cost)
+								return published
+							}
+						}
+						publishSpend()
+						return published
 					}
 				} else if holder != nil && prep != nil {
 					stored, perr := p.every().keepPrepared(ctx, prep)
@@ -1468,7 +1521,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		// budget) gets its one receipt now, before it is passed on. A call the
 		// spend path signed already has its receipt (budget_authorized, with the
 		// cost and the balance) and gets no second one.
-		if stage != nil && !spendReceiptTried {
+		if prepared && !spendReceiptTried {
 			if stop := preparePolicyAllow(); stop != nil {
 				return stop, nil
 			}
@@ -1515,6 +1568,13 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 			return stop
 		}}
 		ctx = context.WithValue(ctx, preparedDispatchKey{}, staged)
+	} else if router, ok := p.router.(PreparedEntryRouter); ok && recordsAllow && router.RequiresPreparedEntry(ctx, tenantID, tc.Name) {
+		owned = &preparedEntry{}
+		ctx = context.WithValue(ctx, preparedEntryKey{}, owned)
+		defer func() { ownedSlot.release() }()
+		if stop, err := admit(nil); stop != nil || err != nil {
+			return stop, err
+		}
 	} else if stop, err := admit(nil); stop != nil || err != nil {
 		return stop, err
 	}
@@ -1528,7 +1588,20 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// The caller's token stays with the proxy: it is removed from params
 	// before any router sees them, and removed again by every UpstreamManager
 	// as it writes to an upstream (see upstream_hygiene.go).
-	resp, err = p.router.ForwardToolCallForTenant(ctx, tenantID, tc.Name, withoutMetaToken(req.Params), timeout)
+	func() {
+		if owned != nil {
+			defer func() {
+				owned.closed = true
+				owned.receipt, owned.wire = nil, nil
+				finish := owned.finish
+				owned.finish = nil
+				if !finish(owned.entered) {
+					allowedEvidence = nil
+				}
+			}()
+		}
+		resp, err = p.router.ForwardToolCallForTenant(ctx, tenantID, tc.Name, withoutMetaToken(req.Params), timeout)
+	}()
 	if staged != nil && staged.refused != nil {
 		// The frozen tools/call could not pass the release boundary. Do not
 		// let discovery traffic on this context (e.g. a one-shot session's
