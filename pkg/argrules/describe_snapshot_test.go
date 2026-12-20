@@ -31,7 +31,7 @@ func TestLegacyRuleLinesSnapshot(t *testing.T) {
 			[]string{"fetch: allowed only when target is an https address on api.example.test with a path this token allows"}},
 		{"order-cost", `{"tool":"place_equity_order","shapes":[{"order":{"max_cost":"10"}}]}`,
 			[]string{"place_equity_order: allowed only when order cost is at most 10"},
-			[]string{"place_equity_order: allowed only when the order's cost is at most 10 (dollar_amount, or quantity times limit_price for a day limit buy of shares)"}},
+			[]string{"place_equity_order: allowed only when the order's cost is at most 10 (dollar_amount, or quantity times limit_price for a day limit order of shares)"}},
 		{"event-order", `{"tool":"place_event_order","shapes":[{"event_order":{"schema":"closingprice_v1","max_cost":"1","max_contracts":"10"}}]}`,
 			[]string{"place_event_order: allowed only when event contract order (value schema closingprice_v1) costs at most 1 and is at most 10 contracts"},
 			[]string{"place_event_order: allowed only when the event contract order costs at most 1 and is at most 10 contracts (contracts times the price per contract, or 1 per contract when the order has no price)"}},
