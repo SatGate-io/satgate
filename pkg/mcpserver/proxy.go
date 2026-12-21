@@ -1454,7 +1454,10 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 						work := prep.work
 						work.EnteredDispatch = true
 						owned.enter = func(c context.Context) error {
-							return p.every().saveDurable(c, work)
+							return p.every().saveEnteredDispatch(c, work)
+						}
+						owned.withdraw = func(c context.Context) bool {
+							return p.every().withdrawEnteredDispatch(c, work.Record.ID)
 						}
 						owned.complete = func() bool {
 							if err := p.every().completeEnteredDispatch(ctx, work.Record.ID); err != nil {

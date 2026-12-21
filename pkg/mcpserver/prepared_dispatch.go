@@ -36,6 +36,7 @@ type preparedEntry struct {
 	entered       bool
 	closed        bool
 	enter         func(context.Context) error
+	withdraw      func(context.Context) bool
 	release       func()
 	complete      func() bool // reports whether receipt handles may be delivered
 }
@@ -79,13 +80,26 @@ func EnterPreparedDispatch(ctx context.Context, wire []byte) error {
 		ctx.Err() != nil || (!state.enterBy.IsZero() && !time.Now().Before(state.enterBy)) {
 		return errPreparedDispatch
 	}
+	release := state.release
+	if state.withdraw != nil {
+		// From the moment Save starts, finish must not release on an unwind:
+		// only this entry attempt can prove absence or withdraw its work.
+		state.release = nil
+	}
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), state.commitTimeout)
+	defer cancel()
 	err := state.enter(c)
 	cancel()
 	if err != nil {
 		state.closed = true // no second attempt, even with the same bytes
-		if state.release != nil {
-			state.release()
+		// Unless Save proved absence, only a committed withdrawal authorizes
+		// release. On a lost reply or a recovery claim, leave the pin for
+		// journal recovery or pin cleanup, not the forwarding goroutine.
+		if state.withdraw != nil && !errors.Is(err, ErrPendingNotStored) && !state.withdraw(ctx) {
+			release = nil
+		}
+		if release != nil {
+			release()
 			state.release = nil
 		}
 		return errPreparedDispatch
@@ -95,9 +109,19 @@ func EnterPreparedDispatch(ctx context.Context, wire []byte) error {
 	return nil
 }
 
+// PreparedEntryWriteContext gives an entered call a bounded write that does
+// not inherit the caller's cancellation. Use it only for writing the exact
+// frozen frame after EnterPreparedDispatch succeeds, not for pre-entry guards.
+func PreparedEntryWriteContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	if state := preparedEntryFrom(ctx); state != nil && state.entered && !state.closed {
+		return context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	}
+	return ctx, func() {}
+}
+
 func (state *preparedEntry) finish() bool {
 	state.closed = true
-	state.receipt, state.wire, state.enter = nil, nil, nil
+	state.receipt, state.wire, state.enter, state.withdraw = nil, nil, nil, nil
 	release, complete := state.release, state.complete
 	state.release, state.complete = nil, nil
 	if !state.entered {

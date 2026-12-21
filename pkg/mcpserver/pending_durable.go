@@ -98,6 +98,16 @@ type PendingStore interface {
 	List(context.Context) ([]PendingWork, error)
 }
 
+// PendingEntryWithdrawer is the journal extension for PreparedEntryRouter.
+// WithdrawEntry serializes with Save and Process by the original work ID.
+// True confirms a committed cancellation fence and removal of any unclaimed
+// open row. Once Process has claimed work (even if its callback later fails),
+// it owns settlement and withdrawal must not return true. An error authorizes
+// no release, including when the cancellation transaction's reply was lost.
+type PendingEntryWithdrawer interface {
+	WithdrawEntry(context.Context, string) (bool, error)
+}
+
 // PendingEvidenceRecorder separates pure signing from publication. Prepare has
 // NO external effect. Publish archives the exact stored bytes idempotently;
 // recovery never calls Prepare. No credential or request body belongs here.
@@ -209,6 +219,40 @@ func (ea *everyAction) saveDurable(ctx context.Context, w PendingWork) error {
 	}
 	return nil
 }
+
+// Owned entry gets a fresh bound for resolving an ambiguous Save. Other
+// durable paths retain their shared deadline and existing outcome semantics.
+func (ea *everyAction) saveEnteredDispatch(ctx context.Context, w PendingWork) error {
+	err := ea.durable.Save(ctx, w)
+	if err == nil {
+		return nil
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), ea.cfg().CommitTimeout)
+	defer cancel()
+	stored, resolveErr := ea.durable.ResolveSave(c, w)
+	if resolveErr != nil {
+		if PendingSaveResult(err) == PendingNotStored {
+			return err // Save itself proved it did not write and cannot commit later.
+		}
+		return ErrPendingOutcomeUnknown
+	}
+	if !stored {
+		return ErrPendingNotStored
+	}
+	return nil
+}
+
+func (ea *everyAction) withdrawEnteredDispatch(ctx context.Context, id string) bool {
+	store, ok := ea.durable.(PendingEntryWithdrawer)
+	if !ok {
+		return false
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), ea.cfg().CommitTimeout)
+	defer cancel()
+	withdrawn, err := store.WithdrawEntry(c, id)
+	return err == nil && withdrawn
+}
+
 func pendingFailureResponse(id json.RawMessage, tool string, err error) *Response {
 	if errors.Is(err, ErrPendingOutcomeUnknown) {
 		return NewErrorResponseWithData(id, CodeInternalError, "Action outcome unknown: the action may or may not complete; check before retrying", map[string]interface{}{"error": "outcome_unknown", "tool": tool})
@@ -247,6 +291,14 @@ func (ea *everyAction) resolveDurable(ctx context.Context, w PendingWork) (Pendi
 		rec, ok := ea.recorder().(PendingEvidenceRecorder)
 		if !ok || ea.pendingBudget == nil || len(w.Receipt) == 0 {
 			return "", errors.New("pending settlement dependencies unavailable")
+		}
+		if w.EnteredDispatch {
+			// Confirm the debit before exposing the billed allow. A failed
+			// publication leaves the claimed row open for idempotent replay.
+			if err := ea.pendingBudget.SettlePendingBudget(ctx, w); err != nil {
+				return "", err
+			}
+			return PendingCompleted, rec.PublishPendingDecision(ctx, w.Receipt)
 		}
 		if err := rec.PublishPendingDecision(ctx, w.Receipt); err != nil {
 			return "", err
