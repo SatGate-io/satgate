@@ -28,6 +28,9 @@ type PendingWork struct {
 	Window     *MCPWindowedCall `json:",omitempty"`
 	Receipt    json.RawMessage  `json:",omitempty"`
 	BudgetData json.RawMessage  `json:",omitempty"`
+	// EnteredDispatch was durably queued at the one-way write boundary.
+	// Its charge must not age out, regardless of the current signing switches.
+	EnteredDispatch bool `json:",omitempty"`
 	// Recovery is transient: credential delivery is unconfirmed after a crash.
 	Recovery bool `json:"-"`
 }
@@ -216,7 +219,7 @@ func (ea *everyAction) resolveDurable(ctx context.Context, w PendingWork) (Pendi
 	if w.Version != 1 {
 		return "", errors.New("unsupported pending version")
 	}
-	if time.Since(w.Record.Minute) > PendingHorizon && !ea.closesGaps() {
+	if time.Since(w.Record.Minute) > PendingHorizon && !w.EnteredDispatch && !ea.closesGaps() {
 		log.Warn().Str("kind", w.Record.Kind).Msg("durable pending entry passed the 48-hour horizon; final uncounted no-op")
 		return PendingAgedOut, nil
 	}

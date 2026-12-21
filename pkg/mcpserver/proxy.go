@@ -1121,8 +1121,8 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 					return proofUnavailableResponse(req.ID, tc.Name)
 				}
 				owned.receipt = provisional.work.Receipt
-				owned.finish = func(entered bool) bool {
-					return entered && p.publishEnteredDecision(ctx, provisional)
+				owned.enter = func(c context.Context) error {
+					return p.publishPreparedDispatch(c, provisional)
 				}
 				return nil
 			}
@@ -1449,30 +1449,36 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 					if holder != nil {
 						owned.enterBy = holdExpiry.Add(-p.every().cfg().CommitTimeout)
 					}
-					owned.finish = func(entered bool) bool {
-						if !entered {
-							release()
-							return false
+					owned.release = release
+					if prep != nil {
+						work := prep.work
+						work.EnteredDispatch = true
+						owned.enter = func(c context.Context) error {
+							return p.every().saveDurable(c, work)
 						}
-						if prep != nil {
-							stored, err := p.every().storeEnteredDispatch(ctx, prep.work)
-							if !stored {
-								p.every().keepEnteredDispatch(slot, prep)
-							} else if err == nil {
-								publishSpend()
+						owned.complete = func() bool {
+							if err := p.every().completeEnteredDispatch(ctx, work.Record.ID); err != nil {
+								return false
 							}
-							return stored && err == nil
+							publishSpend()
+							return true
 						}
-						published := p.publishEnteredDecision(ctx, signed)
-						if holder != nil {
-							if err := p.every().commit(ctx, holder, budgetID, requestID); err != nil {
-								log.Error().Err(err).Msg("entered dispatch could not commit its hold")
-								p.every().keepUncharged(slot, tokenInfo.TokenID, tenantID, budgetID, MethodToolsCall, tc.Name, requestID, cost)
-								return published
+					} else {
+						owned.enter = func(c context.Context) error {
+							if err := p.publishPreparedDispatch(c, signed); err != nil {
+								return err
 							}
+							if holder != nil {
+								if err := retryOnBoundedContext(c, func(c context.Context) error {
+									return holder.CommitHold(c, budgetID, requestID)
+								}); err != nil {
+									log.Error().Err(err).Msg("prepared dispatch could not commit its hold before writing")
+									return err
+								}
+							}
+							publishSpend()
+							return nil
 						}
-						publishSpend()
-						return published
 					}
 				} else if holder != nil && prep != nil {
 					stored, perr := p.every().keepPrepared(ctx, prep)
@@ -1569,7 +1575,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		}}
 		ctx = context.WithValue(ctx, preparedDispatchKey{}, staged)
 	} else if router, ok := p.router.(PreparedEntryRouter); ok && recordsAllow && router.RequiresPreparedEntry(ctx, tenantID, tc.Name) {
-		owned = &preparedEntry{}
+		owned = &preparedEntry{commitTimeout: p.every().cfg().CommitTimeout}
 		ctx = context.WithValue(ctx, preparedEntryKey{}, owned)
 		defer func() { ownedSlot.release() }()
 		if stop, err := admit(nil); stop != nil || err != nil {
@@ -1591,11 +1597,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	func() {
 		if owned != nil {
 			defer func() {
-				owned.closed = true
-				owned.receipt, owned.wire = nil, nil
-				finish := owned.finish
-				owned.finish = nil
-				if !finish(owned.entered) {
+				if !owned.finish() {
 					allowedEvidence = nil
 				}
 			}()

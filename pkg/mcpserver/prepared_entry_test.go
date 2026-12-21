@@ -55,7 +55,11 @@ func (b *ownedFrameBudget) SettlePendingBudget(ctx context.Context, w PendingWor
 }
 
 func TestPreparedEntryFrozenFrame(t *testing.T) {
-	state := &preparedEntry{receipt: json.RawMessage(`{"receipt":"provisional"}`)}
+	state := &preparedEntry{
+		receipt:       json.RawMessage(`{"receipt":"provisional"}`),
+		commitTimeout: time.Second,
+		enter:         func(context.Context) error { return nil },
+	}
 	ctx := context.WithValue(t.Context(), preparedEntryKey{}, state)
 	wire := []byte(`{"method":"tools/call","id":1}`)
 	if EnterPreparedDispatch(ctx, wire) == nil {
