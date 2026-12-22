@@ -849,11 +849,17 @@ func FormatAmount(field, amount string) string {
 // SpendFieldUnit is the unit already used to display the limit, or empty
 // when a policy-defined numeric field has no known unit.
 func SpendFieldUnit(field string) string {
-	f := strings.ToLower(field)
-	if strings.Contains(f, "dollar") || strings.Contains(f, "usd") {
+	if IsDollarField(field) {
 		return "USD"
 	}
 	return ""
+}
+
+// IsDollarField is the shared dollar-field vocabulary used by formatting and
+// dollar-budget accounting, including legacy raw-field aliases.
+func IsDollarField(field string) bool {
+	f := strings.ToLower(field)
+	return strings.Contains(f, "dollar") || strings.Contains(f, "usd")
 }
 
 func (w Window) phrase() string {
