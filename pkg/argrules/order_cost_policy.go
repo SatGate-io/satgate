@@ -1,0 +1,51 @@
+package argrules
+
+import (
+	"bytes"
+	"encoding/json"
+	"math/big"
+)
+
+// OrderCostPolicy is selected by the host for a verified tool origin. The
+// zero policy keeps the legacy valuation; no token or caller can select it.
+type OrderCostPolicy struct {
+	RobinhoodMarketBuyAllowance bool
+}
+
+func (p OrderCostPolicy) orderCost(tool string, args map[string]json.RawMessage) (OrderCost, OrderCostWhy) {
+	if cost, why, applies := p.marketBuyCost(tool, args); applies {
+		return cost, why
+	}
+	return OrderMaxCost(tool, args)
+}
+
+// MarketBuyCostOfCall is also used for legacy dollar_amount spending and
+// approval rules. A nonmatching order keeps the rule's original field logic.
+func (p OrderCostPolicy) MarketBuyCostOfCall(params json.RawMessage, sentTool, orderTool string) (OrderCost, OrderCostWhy, bool) {
+	if !p.RobinhoodMarketBuyAllowance || !inFoldedList([]string{"place_crypto_order"}, orderTool) {
+		return OrderCost{}, OrderCostValued, false
+	}
+	args, ok := orderArgumentsOfCall(params, sentTool)
+	if !ok {
+		return OrderCost{}, WhyUnreadable, true
+	}
+	return p.marketBuyCost(orderTool, args)
+}
+
+func (p OrderCostPolicy) marketBuyCost(tool string, args map[string]json.RawMessage) (OrderCost, OrderCostWhy, bool) {
+	if !p.RobinhoodMarketBuyAllowance || !inFoldedList([]string{"place_crypto_order"}, tool) ||
+		!argIn(args, "side", []string{"buy"}) || !argIn(args, "type", []string{"market"}) {
+		return OrderCost{}, OrderCostValued, false
+	}
+	raw, dollars := args["dollar_amount"]
+	if !dollars {
+		return OrderCost{}, OrderCostValued, false
+	}
+	if cost, why := OrderMaxCost(tool, args); !why.Valued() {
+		return cost, why, true
+	}
+	// Multiply the unrounded input, then round upward once in counter units.
+	d, _ := argumentDecimal(bytes.TrimSpace(raw))
+	cost, why := costOf(new(big.Rat).Mul(d.rat, big.NewRat(101, 100)))
+	return cost, why, true
+}

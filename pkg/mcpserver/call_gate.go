@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/satgate-io/satgate/pkg/argrules"
 )
 
 // CallGate is the one hook for checks that need state across calls (a
@@ -45,6 +46,8 @@ type GateCall struct {
 	// ToolOrigin). A gate that matches a shared budget reads the original name
 	// from it when Tool is a renamed tool.
 	Origin ToolOrigin
+	// OrderCostPolicy is selected by the host, never by a request argument.
+	OrderCostPolicy argrules.OrderCostPolicy
 	// Now is the decision time. Gates read this, not the clock.
 	Now time.Time
 }
@@ -170,7 +173,7 @@ func gateDetailFrom(ctx context.Context) (GateReceiptDetail, bool) {
 
 // admitCall asks the gate about one call. It returns a refusal response when
 // the call must not go on, or an admission to settle when it may.
-func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInfo, toolName string) (*GateAdmission, *Response) {
+func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInfo, toolName string, origin func() ToolOrigin, policy argrules.OrderCostPolicy) (*GateAdmission, *Response) {
 	if p.gate == nil {
 		// The token carries a control and nothing here can enforce it.
 		log.Error().Str("tool", toolName).Msg("token carries a control but no call gate is installed; refusing the call")
@@ -186,12 +189,13 @@ func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInf
 		}
 	}
 	adm, err := p.gate.Admit(ctx, GateCall{
-		Token:     tokenInfo,
-		Tool:      toolName,
-		Params:    req.Params,
-		RequestID: gateRequestID(tokenInfo, toolName, req),
-		Origin:    p.toolOrigin(ctx, tokenInfo.TenantID, toolName),
-		Now:       time.Now().UTC(),
+		Token:           tokenInfo,
+		Tool:            toolName,
+		Params:          req.Params,
+		RequestID:       gateRequestID(tokenInfo, toolName, req),
+		Origin:          origin(),
+		OrderCostPolicy: policy,
+		Now:             time.Now().UTC(),
 	})
 	if err != nil {
 		log.Error().Err(err).Str("tool", toolName).Msg("call gate could not decide; refusing the call")

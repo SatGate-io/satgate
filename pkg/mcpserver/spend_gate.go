@@ -349,7 +349,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, l.Schema)
 			r = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why, closing: ev.Closing}
 		} else {
-			r.cost, r.why = argrules.OrderMaxCostOfCall(call.Params, call.Tool, name)
+			r.cost, r.why = call.orderCost(name)
 		}
 		costs[name] = r
 		return r
@@ -400,6 +400,12 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			sym = canon
 		}
 		var units int64
+		var marketBuy bool
+		var marketCost argrules.OrderCost
+		var marketWhy argrules.OrderCostWhy
+		if l.Value == "" && l.Field == "dollar_amount" {
+			marketCost, marketWhy, marketBuy = call.MarketBuyCost()
+		}
 		if l.Value != "" {
 			v := valueOf(l)
 			if !v.why.Valued() {
@@ -415,6 +421,14 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 				continue
 			}
 			units = v.cost.Units
+		} else if marketBuy {
+			if !marketWhy.Valued() {
+				if report != nil {
+					continue
+				}
+				return deny(valueRefusal(call.Tool, marketWhy), g.remainingAt(ctx, l, key)), nil
+			}
+			units = marketCost.Units
 		} else {
 			amount, why := argrules.ReadNumericField(call.Params, call.Tool, l.Field)
 			if why != argrules.NumericFieldOK {
@@ -442,7 +456,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			}
 			r := spendRefusalFor(l, sym, overMessage(call.Tool, l, sym, sharedLeft), sharedLeft)
 			r.SpendLimitID = l.ID
-			if l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
+			if marketBuy || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
 				r.Data["cost"] = formatUnits(units)
 				r.Data["remaining"] = formatUnits(left)
 			}

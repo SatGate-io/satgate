@@ -75,6 +75,7 @@ type Proxy struct {
 	gate              CallGate          // optional, stateful checks per tools/call (see call_gate.go)
 	tokenID           string            // default session token (from config or first auth)
 	rootToken         string            // auto-minted root token (for delegation demos)
+	orderCostPolicy   OrderCostPolicySelector
 
 	// healthDetail adds a note to /health (SetHealthDetail).
 	healthDetail func() string
@@ -928,12 +929,27 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		return refused, nil
 	}
 
+	// Use the same router-owned origin for the argument check and the gate.
+	var origin ToolOrigin
+	var resolved bool
+	getOrigin := func() ToolOrigin {
+		if !resolved {
+			origin = p.toolOrigin(ctx, tokenInfo.TenantID, tc.Name)
+			resolved = true
+		}
+		return origin
+	}
+	var orderPolicy argrules.OrderCostPolicy
+	if p.orderCostPolicy != nil {
+		orderPolicy = p.orderCostPolicy.ForOrigin(getOrigin())
+	}
+
 	// Argument rules: the token may allow the tool but limit what it can do.
 	// This runs on the exact params that are forwarded below, before cost,
 	// budget, events or any upstream call, so a refusal charges nothing and
 	// never reaches the upstream. Every path to an upstream tools/call goes
 	// through this function.
-	if denied := tokenInfo.CheckToolArguments(tc.Name, req.Params); denied != nil {
+	if denied := tokenInfo.CheckToolArgumentsWithOrderCostPolicy(tc.Name, req.Params, orderPolicy); denied != nil {
 		return p.argumentDeniedResponse(ctx, req, tokenInfo, tc.Name, denied), nil
 	}
 
@@ -992,7 +1008,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 	// After scope and argument rules, before cost, budget and the upstream.
 	// Whatever happens next, the gate is told how the call ended.
 	if p.gate != nil || tokenInfo.NeedsCallGate(tc.Name) {
-		adm, refused := p.admitCall(ctx, req, tokenInfo, tc.Name)
+		adm, refused := p.admitCall(ctx, req, tokenInfo, tc.Name, getOrigin, orderPolicy)
 		if refused != nil {
 			return refused, nil
 		}
