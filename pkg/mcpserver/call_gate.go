@@ -48,8 +48,20 @@ type GateCall struct {
 	Origin ToolOrigin
 	// OrderCostPolicy is selected by the host, never by a request argument.
 	OrderCostPolicy argrules.OrderCostPolicy
+	// EventReserve is the host's bounded dollar exposure for EventReserveSchema.
+	// The event reader still validates the original call, count and market.
+	EventReserve       int64
+	EventReserveSchema string
 	// Now is the decision time. Gates read this, not the clock.
 	Now time.Time
+}
+
+func (c GateCall) eventOrderCost(schema string) (argrules.EventOrderValue, argrules.OrderCostWhy) {
+	v, why := argrules.EventOrderMaxCostOfCall(c.Params, c.Tool, schema)
+	if why.Valued() && !v.Closing && schema == c.EventReserveSchema && c.EventReserve > v.Units {
+		v.Units = c.EventReserve
+	}
+	return v, why
 }
 
 // GateAdmission is a gate's answer.

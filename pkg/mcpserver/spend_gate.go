@@ -346,7 +346,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		}
 		var r costResult
 		if l.Value == argrules.EventCostBasis {
-			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, l.Schema)
+			ev, why := call.eventOrderCost(l.Schema)
 			r = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why, closing: ev.Closing}
 		} else {
 			r.cost, r.why = call.orderCost(name)

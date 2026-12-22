@@ -1,6 +1,10 @@
 package mcpserver
 
-import "github.com/satgate-io/satgate/pkg/argrules"
+import (
+	"context"
+
+	"github.com/satgate-io/satgate/pkg/argrules"
+)
 
 // OrderCostPolicySelector maps a verified router origin to its monetary policy.
 // It must be safe for concurrent calls. A missing or uncertain route never
@@ -17,6 +21,21 @@ func (s OrderCostPolicySelector) ForOrigin(origin ToolOrigin) argrules.OrderCost
 // SetOrderCostPolicy sets the selector for argument caps and the stateful
 // gates. Set it before serving requests. Nil preserves legacy valuation.
 func (p *Proxy) SetOrderCostPolicy(selector OrderCostPolicySelector) {
+	if selector == nil {
+		p.orderCostPolicy = nil
+		return
+	}
+	p.SetRoutedOrderCostPolicy(func(_ context.Context, _, _ string, origin ToolOrigin) argrules.OrderCostPolicy {
+		return selector.ForOrigin(origin)
+	})
+}
+
+// RoutedOrderCostPolicySelector can verify provider identity on the pinned
+// route. The two strings are the verified tenant and the advertised tool.
+type RoutedOrderCostPolicySelector func(context.Context, string, string, ToolOrigin) argrules.OrderCostPolicy
+
+// SetRoutedOrderCostPolicy must be called before serving requests.
+func (p *Proxy) SetRoutedOrderCostPolicy(selector RoutedOrderCostPolicySelector) {
 	p.orderCostPolicy = selector
 }
 

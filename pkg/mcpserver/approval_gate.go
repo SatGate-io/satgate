@@ -144,7 +144,7 @@ func (g *ApprovalGate) Admit(ctx context.Context, call GateCall) (*GateAdmission
 		var c costResult
 		if r.Value == argrules.EventCostBasis {
 			// An order that can only close a position counts 0: never held.
-			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, r.Schema)
+			ev, why := call.eventOrderCost(r.Schema)
 			c = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why}
 		} else {
 			c.cost, c.why = call.orderCost(call.Tool)

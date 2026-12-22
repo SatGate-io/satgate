@@ -308,7 +308,7 @@ func (g *EventGate) Admit(ctx context.Context, call GateCall) (*GateAdmission, e
 	schema := ctl.schemas[0]
 
 	// 1. Value the order, with the one function every event control uses.
-	v, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, schema)
+	v, why := call.eventOrderCost(schema)
 	if !why.Valued() {
 		return &GateAdmission{Refusal: eventSpendRefusal(call.Tool, valueRefusal(call.Tool, why), "")}, nil
 	}

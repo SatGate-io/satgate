@@ -13,7 +13,9 @@ func TestRobinhoodMarketBuyAllowance(t *testing.T) {
 		why        OrderCostWhy
 	}{
 		{"exact", `{"side":"buy","type":"market","dollar_amount":"1.00"}`, 101000000, OrderCostValued},
-		{"rounded-once", `{"side":"buy","type":"market","dollar_amount":0.000000011}`, 2, OrderCostValued},
+		{"fractional-cent", `{"side":"buy","type":"market","dollar_amount":0.000000011}`, 1000000, OrderCostValued},
+		{"one-cent-uplift-rounds-up", `{"side":"buy","type":"market","dollar_amount":"0.01"}`, 2000000, OrderCostValued},
+		{"above-cent-grid", `{"side":"buy","type":"market","dollar_amount":"1.000000001"}`, 102000000, OrderCostValued},
 		{"sell", `{"side":"sell","type":"market","dollar_amount":"2.00"}`, 200000000, OrderCostValued},
 		{"limit", `{"side":"buy","type":"limit","dollar_amount":"2.00","limit_price":"6.00"}`, 201000000, OrderCostValued},
 		{"overflow", `{"side":"buy","type":"market","dollar_amount":"9999999999"}`, 0, WhyCostTooLarge},
