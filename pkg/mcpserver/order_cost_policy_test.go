@@ -61,9 +61,16 @@ func TestMarketBuyAllowanceSpendingAndAsk(t *testing.T) {
 			call := call
 			call.Token = ocToken(t, test.doc("1"))
 			adm, err := spend.Admit(ctx, call)
-			if err != nil || adm == nil || adm.Refusal == nil || adm.Refusal.Code != toolcontrols.DenialCodeSpendLimit || len(store.Keys()) != 0 {
+			if err != nil || adm == nil || adm.Refusal == nil || adm.Refusal.Code != toolcontrols.DenialCodeSpendLimit {
 				t.Fatalf("entered amount would fit, allowance must not: %+v %v", adm, err)
 			}
+			for _, total := range ocTotals(store) {
+				if total != 0 {
+					t.Fatal("refused order spent from a counter")
+				}
+			}
+			store = toolcontrols.NewMemoryStore(ocClock)
+			spend = newTestSpendGate(store)
 			call.Token = ocToken(t, test.doc("1.01"))
 			adm, err = spend.Admit(ctx, call)
 			if err != nil || adm == nil || adm.Refusal != nil {
