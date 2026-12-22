@@ -79,7 +79,7 @@ Cloud enablement is a separate rollout step, not enabled by this code release.
 
 ### Approval hold
 
-`held` / `held_for_approval` means SatGate did not send the call and recorded it for the owner's approval. The receipt binds a verified capability and an `approval_id`, carries the existing `APPROVAL_REQUIRED` code, and makes no credit spend or balance claim. It is not an owner decision or evidence that an order placed. Current verifiers accept historical `denied` / `policy_denied` receipts unchanged; an older verifier may not recognize the new pair.
+`held` / `held_for_approval` means SatGate did not send the call and recorded it for the owner's approval. The receipt binds a verified capability and an `approval_id`, carries the existing `APPROVAL_REQUIRED` code, and makes no credit spend or balance claim. It is not an owner decision or evidence that an order was placed. Current verifiers accept historical `denied` / `policy_denied` receipts unchanged; an older verifier may not recognize the new pair.
 
 ### Unavailable-check refusal (explicit producer opt-in)
 
