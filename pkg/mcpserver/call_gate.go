@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"github.com/satgate-io/satgate/pkg/argrules"
 )
 
 // CallGate is the one hook for checks that need state across calls (a
@@ -45,8 +46,25 @@ type GateCall struct {
 	// ToolOrigin). A gate that matches a shared budget reads the original name
 	// from it when Tool is a renamed tool.
 	Origin ToolOrigin
+	// OrderCostPolicy is selected by the host, never by a request argument.
+	OrderCostPolicy argrules.OrderCostPolicy
+	// EventReserve is the host's bounded dollar exposure for EventReserveSchema.
+	// The event reader still validates the original call, count and market.
+	EventReserve       int64
+	EventReserveSchema string
 	// Now is the decision time. Gates read this, not the clock.
 	Now time.Time
+	// ReadOnly marks diagnostics and simulations. A holdings classifier may
+	// inspect reservations but must not create or settle a reservation.
+	ReadOnly bool
+}
+
+func (c GateCall) eventOrderCost(schema string) (argrules.EventOrderValue, argrules.OrderCostWhy) {
+	v, why := argrules.EventOrderMaxCostOfCall(c.Params, c.Tool, schema)
+	if why.Valued() && !v.Closing && schema == c.EventReserveSchema && c.EventReserve > v.Units {
+		v.Units = c.EventReserve
+	}
+	return v, why
 }
 
 // GateAdmission is a gate's answer.
@@ -90,6 +108,9 @@ type GateReceiptDetail struct {
 	SpendCounts   string // policy field counted by Limit
 	WindowTotal   string // total in the window after this call (allowed only)
 	ApprovalID    string // the approval concerned
+	// ClosingSellDollarBudgetExempt records that at least one otherwise
+	// applicable dollar counter was skipped, not just that holdings qualified.
+	ClosingSellDollarBudgetExempt bool
 
 	// Shared, Symbol and Remaining are set only for a call that a limit with
 	// a shared budget or a symbol cap counted or refused. Symbol is the
@@ -120,7 +141,7 @@ type GateLimitReceipt struct {
 func (d GateReceiptDetail) IsZero() bool {
 	return d.DenialCode == "" && d.ArgumentField == "" && d.Window == "" && d.Limit == "" &&
 		d.WindowTotal == "" && d.ApprovalID == "" && !d.Shared && d.Symbol == "" && d.Remaining == "" &&
-		len(d.Limits) == 0
+		len(d.Limits) == 0 && !d.ClosingSellDollarBudgetExempt
 }
 
 // GateOutcome says how an admitted call ended.
@@ -149,6 +170,13 @@ type GateOutcome struct {
 	Unknown bool
 }
 
+// ValidatedCallRouter can attach a request-local lifetime to a validated
+// tools/call, before stateful controls run. No callback is carried by the
+// client or retained across calls, including approval retries.
+type ValidatedCallRouter interface {
+	BeginValidatedCall(context.Context, GateCall) (context.Context, func(context.Context, GateOutcome))
+}
+
 // SetCallGate installs g. Call it before the proxy serves requests. With no
 // gate the proxy behaves as before.
 func (p *Proxy) SetCallGate(g CallGate) { p.gate = g }
@@ -163,6 +191,13 @@ func withGateDetail(ctx context.Context, d GateReceiptDetail) context.Context {
 	return context.WithValue(ctx, gateDetailKey{}, d)
 }
 
+// ClosingSellDollarBudgetExempt reports the admission marker for a call in
+// progress. Only the proxy can set it; a broker reply cannot assert it.
+func ClosingSellDollarBudgetExempt(ctx context.Context) bool {
+	d, _ := gateDetailFrom(ctx)
+	return d.ClosingSellDollarBudgetExempt
+}
+
 func gateDetailFrom(ctx context.Context) (GateReceiptDetail, bool) {
 	d, ok := ctx.Value(gateDetailKey{}).(GateReceiptDetail)
 	return d, ok
@@ -170,7 +205,7 @@ func gateDetailFrom(ctx context.Context) (GateReceiptDetail, bool) {
 
 // admitCall asks the gate about one call. It returns a refusal response when
 // the call must not go on, or an admission to settle when it may.
-func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInfo, toolName string) (*GateAdmission, *Response) {
+func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInfo, toolName string, origin func() ToolOrigin, policy argrules.OrderCostPolicy) (*GateAdmission, *Response) {
 	if p.gate == nil {
 		// The token carries a control and nothing here can enforce it.
 		log.Error().Str("tool", toolName).Msg("token carries a control but no call gate is installed; refusing the call")
@@ -186,12 +221,13 @@ func (p *Proxy) admitCall(ctx context.Context, req *Request, tokenInfo *TokenInf
 		}
 	}
 	adm, err := p.gate.Admit(ctx, GateCall{
-		Token:     tokenInfo,
-		Tool:      toolName,
-		Params:    req.Params,
-		RequestID: gateRequestID(tokenInfo, toolName, req),
-		Origin:    p.toolOrigin(ctx, tokenInfo.TenantID, toolName),
-		Now:       time.Now().UTC(),
+		Token:           tokenInfo,
+		Tool:            toolName,
+		Params:          req.Params,
+		RequestID:       gateRequestID(tokenInfo, toolName, req),
+		Origin:          origin(),
+		OrderCostPolicy: policy,
+		Now:             time.Now().UTC(),
 	})
 	if err != nil {
 		log.Error().Err(err).Str("tool", toolName).Msg("call gate could not decide; refusing the call")
@@ -255,13 +291,17 @@ func (a *GateAdmission) settle(ctx context.Context, resp *Response, err error) {
 		}
 		return
 	}
+	a.Settle(ctx, recordedGateOutcome(rec))
+}
+
+func recordedGateOutcome(rec *dispatchRecord) GateOutcome {
 	switch rec.classify() {
 	case endRan:
-		a.Settle(ctx, GateOutcome{Succeeded: true})
+		return GateOutcome{Succeeded: true}
 	case endUnknown:
-		a.Settle(ctx, GateOutcome{Unknown: true})
+		return GateOutcome{Unknown: true}
 	default:
-		a.Settle(ctx, GateOutcome{})
+		return GateOutcome{}
 	}
 }
 
@@ -366,18 +406,19 @@ func mergeGateDetail(a, b GateReceiptDetail) GateReceiptDetail {
 		unit, counts = b.SpendUnit, b.SpendCounts
 	}
 	return GateReceiptDetail{
-		DenialCode:    pick(a.DenialCode, b.DenialCode),
-		ArgumentField: pick(a.ArgumentField, b.ArgumentField),
-		Window:        pick(a.Window, b.Window),
-		Limit:         pick(a.Limit, b.Limit),
-		SpendUnit:     unit,
-		SpendCounts:   counts,
-		WindowTotal:   pick(a.WindowTotal, b.WindowTotal),
-		ApprovalID:    pick(a.ApprovalID, b.ApprovalID),
-		Shared:        a.Shared || b.Shared,
-		Symbol:        pick(a.Symbol, b.Symbol),
-		Remaining:     pick(a.Remaining, b.Remaining),
-		Limits:        limits,
+		DenialCode:                    pick(a.DenialCode, b.DenialCode),
+		ArgumentField:                 pick(a.ArgumentField, b.ArgumentField),
+		Window:                        pick(a.Window, b.Window),
+		Limit:                         pick(a.Limit, b.Limit),
+		SpendUnit:                     unit,
+		SpendCounts:                   counts,
+		WindowTotal:                   pick(a.WindowTotal, b.WindowTotal),
+		ApprovalID:                    pick(a.ApprovalID, b.ApprovalID),
+		Shared:                        a.Shared || b.Shared,
+		Symbol:                        pick(a.Symbol, b.Symbol),
+		Remaining:                     pick(a.Remaining, b.Remaining),
+		Limits:                        limits,
+		ClosingSellDollarBudgetExempt: a.ClosingSellDollarBudgetExempt || b.ClosingSellDollarBudgetExempt,
 	}
 }
 

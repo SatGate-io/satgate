@@ -144,17 +144,23 @@ func (g *ApprovalGate) Admit(ctx context.Context, call GateCall) (*GateAdmission
 		var c costResult
 		if r.Value == argrules.EventCostBasis {
 			// An order that can only close a position counts 0: never held.
-			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, r.Schema)
+			ev, why := call.eventOrderCost(r.Schema)
 			c = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why}
 		} else {
-			c.cost, c.why = argrules.OrderMaxCostOfCall(call.Params, call.Tool, call.Tool)
+			c.cost, c.why = call.orderCost(call.Tool)
 		}
 		costs[key] = c
 		return c
 	}
 	for i := range rules {
-		if rules[i].Value != "" {
-			v := valueOf(rules[i])
+		var v costResult
+		basis := rules[i].Value != ""
+		if basis {
+			v = valueOf(rules[i])
+		} else if rules[i].Field == "dollar_amount" {
+			v.cost, v.why, basis = call.MarketBuyCost()
+		}
+		if basis {
 			cost, costWhy := v.cost, v.why
 			if !costWhy.Valued() {
 				return &GateAdmission{Refusal: approvalRefusal(toolcontrols.DenialCodeApprovalUnreadable, rules[i].Field, "",
