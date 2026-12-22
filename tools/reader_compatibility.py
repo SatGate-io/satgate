@@ -58,6 +58,10 @@ def corpus():
         ('approval-hold', controls.approval_hold, 'denied', 'policy_denied'),
     ):
         add(name, mutate(f.receipt(decision, reason)))
+    held = paid.verified_not_evaluated(f)
+    held.update(decision='held', decision_reason='held_for_approval',
+                denial_code='APPROVAL_REQUIRED', approval_id='apr_0123456789abcdef01234567')
+    add('signed-approval-hold', held, True)
     add('unknown-receipt-version', dict(f.receipt(), schema_version='satgate.receipt.v999'), valid=False)
     add('unknown-reason', f.receipt('denied', 'not_a_gateway_reason'), valid=False)
     add('legacy-unpaired-paid', f.receipt('paid', 'budget_authorized'))

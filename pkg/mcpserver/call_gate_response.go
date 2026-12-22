@@ -7,11 +7,19 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"github.com/satgate-io/satgate/pkg/denial"
+	"github.com/satgate-io/satgate/pkg/toolcontrols"
+)
+
+const (
+	// DecisionHeld records a call stopped pending an owner's decision.
+	DecisionHeld = "held"
+	// DecisionReasonHeldForApproval is the receipt reason for DecisionHeld.
+	DecisionReasonHeldForApproval = "held_for_approval"
 )
 
 // gateRefusalResponse refuses a call a gate stopped. It is the scope refusal's
 // shape (CodePolicyDenied, a signed denied/policy_denied decision that read no
-// balance) with the gate's stable code and receipt detail added. The error
+// balance), except a real approval hold signs held/held_for_approval. The error
 // data holds the gate's own text and the evidence handles; it never holds a
 // value the agent sent.
 func (p *Proxy) gateRefusalResponse(ctx context.Context, req *Request, tokenInfo *TokenInfo, toolName string, r *GateRefusal) *Response {
@@ -41,8 +49,14 @@ func (p *Proxy) gateRefusalResponse(ctx context.Context, req *Request, tokenInfo
 	if detail.DenialCode == "" {
 		detail.DenialCode = r.Code
 	}
-	recorded, err := denial.RecordSignedDenial(ctx, gateDenialRecorder{proxy: p, req: req, tokenInfo: tokenInfo, detail: detail},
-		"policy_denied", tokenInfo.TokenID, toolName, time.Now().UTC())
+	recorder := gateDenialRecorder{proxy: p, req: req, tokenInfo: tokenInfo, detail: detail}
+	var recorded any
+	var err error
+	if r.Code == toolcontrols.DenialCodeApprovalRequired && detail.DenialCode == r.Code && toolcontrols.ValidApprovalID(detail.ApprovalID) {
+		recorded, err = recorder.record(ctx, toolName, DecisionHeld, DecisionReasonHeldForApproval)
+	} else {
+		recorded, err = denial.RecordSignedDenial(ctx, recorder, "policy_denied", tokenInfo.TokenID, toolName, time.Now().UTC())
+	}
 	if err != nil {
 		return proofUnavailable(err, "record")
 	}
@@ -64,9 +78,13 @@ type gateDenialRecorder struct {
 }
 
 func (g gateDenialRecorder) RecordSignedDenial(ctx context.Context, in denial.SignedDenial) (any, error) {
+	return g.record(ctx, in.Target, "denied", in.ReasonCode)
+}
+
+func (g gateDenialRecorder) record(ctx context.Context, tool, outcome, reason string) (any, error) {
 	decision := MCPDecision{
-		Decision:           "denied",
-		DecisionReason:     in.ReasonCode,
+		Decision:           outcome,
+		DecisionReason:     reason,
 		BudgetNotEvaluated: true,
 		DenialCode:         g.detail.DenialCode,
 		ArgumentField:      g.detail.ArgumentField,
@@ -79,7 +97,7 @@ func (g gateDenialRecorder) RecordSignedDenial(ctx context.Context, in denial.Si
 	if decision.ControlLimit != "" {
 		decision.ControlSpendUnit, decision.ControlSpendCounts = g.detail.SpendUnit, g.detail.SpendCounts
 	}
-	evidence, err := g.proxy.recordMCPDecision(ctx, g.req, g.tokenInfo, in.Target, decision)
+	evidence, err := g.proxy.recordMCPDecision(ctx, g.req, g.tokenInfo, tool, decision)
 	if err != nil {
 		return nil, err
 	}

@@ -58,10 +58,11 @@ UNAVAILABLE_CHECK_REASONS = frozenset({
     "tool_price_unavailable", "tool_controls_unavailable",
     "budget_backend_error", "pending_capacity_exhausted",
 })
-ALLOWED_DECISIONS = {"allowed", "paid", "denied"}
+ALLOWED_DECISIONS = {"allowed", "paid", "denied", "held"}
 # Supported gateway reasons, including reader-only unavailable-check support.
 # payment_verified is checked by the paid-rail validator. Unknown reasons fail.
 ALLOWED_DECISION_REASONS = {
+    "held_for_approval",
     "auth_missing",
     "budget_authorized",
     "budget_exhausted",
@@ -619,6 +620,7 @@ def is_new_profile_receipt(receipt: Any) -> bool:
          and isinstance(budget, dict) and budget.get("spend_mode") == "not_evaluated")
         or receipt.get("decision_reason") == "observe_unrecorded"
         or receipt.get("decision_reason") in UNAVAILABLE_CHECK_REASONS
+        or receipt.get("decision") == "held" or receipt.get("decision_reason") == "held_for_approval"
         or any(field in receipt for field in RATE_WINDOW_FIELDS + UNRECORDED_FIELDS)
     )
 
@@ -808,6 +810,18 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
         checks[f"{prefix}_observe_unrecorded"] = valid_unrecorded_gap(receipt, issued_at)
         if not checks[f"{prefix}_observe_unrecorded"]:
             fail("invalid_unrecorded_receipt", f"receipts[{index}] is not a valid gap receipt (it needs its window and a count of at least 1, and makes no balance claim)")
+
+    if receipt.get("decision") == "held" or receipt.get("decision_reason") == "held_for_approval":
+        approval_id = receipt.get("approval_id")
+        checks[f"{prefix}_approval_hold"] = bool(
+            (receipt.get("decision"), receipt.get("decision_reason")) == ("held", "held_for_approval")
+            and receipt.get("denial_code") == "APPROVAL_REQUIRED"
+            and isinstance(approval_id, str) and re.fullmatch(r"apr_[0-9a-f]{24}", approval_id)
+            and not any(field in receipt for field in RATE_WINDOW_FIELDS + UNRECORDED_FIELDS)
+            and makes_no_balance_claim(receipt)
+        )
+        if not checks[f"{prefix}_approval_hold"]:
+            fail("invalid_approval_hold", "An approval hold must name a pending approval and make no balance or spend claim.")
 
     if is_new_profile_receipt(receipt):
         checks[f"{prefix}_new_profile_provenance"] = valid_new_profile_provenance(receipt)

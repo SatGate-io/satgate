@@ -489,7 +489,7 @@ func TestEveryAction_HeldThenApproved(t *testing.T) {
 			t.Fatalf("forwarded = %d, want 1 (the approved call)", e.rr.forwarded())
 		}
 		ds := e.base.decisions
-		if len(ds) != 2 || ds[0].Decision != "denied" || ds[1].Decision != "allowed" {
+		if len(ds) != 2 || ds[0].Decision != "held" || ds[0].DecisionReason != "held_for_approval" || ds[1].Decision != "allowed" {
 			t.Fatalf("receipts = %v", e.base.signed())
 		}
 		if ds[1].ApprovalID == "" || ds[1].ApprovalID != ds[0].ApprovalID {

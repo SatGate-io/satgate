@@ -110,7 +110,7 @@ func TestApprovalHoldsAboveThresholdAndLetsApprovedRetryThroughOnce(t *testing.T
 		t.Fatalf("notices = %+v", a.notifier.notices)
 	}
 	dec := a.lastDecision(t)
-	if dec.Decision != "denied" || dec.DenialCode != "APPROVAL_REQUIRED" || dec.ApprovalID != row.ID || dec.ArgumentField != "dollar_amount" {
+	if dec.Decision != "held" || dec.DecisionReason != "held_for_approval" || !dec.BudgetNotEvaluated || dec.DenialCode != "APPROVAL_REQUIRED" || dec.ApprovalID != row.ID || dec.ArgumentField != "dollar_amount" {
 		t.Fatalf("receipt input = %+v", dec)
 	}
 

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://satgate.io/.well-known/satgate-receipt.schema.json",
   "title": "SatGate Receipt v1",
-  "description": "Canonical schema for SatGate receipt artifacts. Receipts are decision evidence emitted by issuers and acceptors after allowed, denied, delegated, revoked, or paid decisions.",
+  "description": "Canonical schema for SatGate receipt artifacts. Receipts are decision evidence emitted by issuers and acceptors after allowed, denied, delegated, revoked, paid, or held decisions.",
   "type": "object",
   "required": [
     "schema_version",
@@ -81,7 +81,8 @@
         "denied",
         "delegated",
         "revoked",
-        "paid"
+        "paid",
+        "held"
       ]
     },
     "decision_reason": {

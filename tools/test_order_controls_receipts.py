@@ -117,6 +117,35 @@ class OrderControlReceipts(unittest.TestCase):
     def test_approval_hold_verifies(self):
         self.check(approval_hold(self.f.receipt("denied", "policy_denied")), "denied")
 
+    def test_held_decision_and_historical_refusal_both_verify(self):
+        for decision, reason in (("held", "held_for_approval"), ("denied", "policy_denied")):
+            r = paid.verified_not_evaluated(self.f)
+            r.update(decision=decision, decision_reason=reason, denial_code="APPROVAL_REQUIRED",
+                     approval_id="apr_0123456789abcdef01234567", argument_field="dollar_amount")
+            pack = paid.verified_not_evaluated_pack(self.f, r)
+            for surface, verifier in paid.VERIFIERS.items():
+                with self.subTest(decision=decision, surface=surface):
+                    result = verifier.verify_pack(copy.deepcopy(pack), jwks=self.f.jwks, require_trusted_issuer=True,
+                                                  now=NOW, allow_mock=True)
+                    self.assertTrue(result["valid"], result)
+                    self.assertEqual(pack["receipts"][0]["decision"], decision)
+
+    def test_signed_false_hold_profiles_fail(self):
+        for broken in ({"decision": "denied"}, {"decision_reason": "policy_denied"},
+                       {"approval_id": "apr_invalid"}, {"denial_code": "APPROVAL_DENIED"},
+                       {"spend_remaining": "3"}):
+            r = paid.verified_not_evaluated(self.f)
+            r.update(decision="held", decision_reason="held_for_approval", denial_code="APPROVAL_REQUIRED",
+                     approval_id="apr_0123456789abcdef01234567")
+            r.update(broken)
+            pack = paid.verified_not_evaluated_pack(self.f, r)
+            for surface, verifier in paid.VERIFIERS.items():
+                with self.subTest(broken=broken, surface=surface):
+                    result = verifier.verify_pack(copy.deepcopy(pack), jwks=self.f.jwks, require_trusted_issuer=True,
+                                                  now=NOW, allow_mock=True)
+                    self.assertFalse(result["valid"], result)
+                    self.assertIn("invalid_approval_hold", result["reason_codes"])
+
     def test_tampering_with_the_new_fields_is_caught(self):
         pack = self.f.pack(refusal(self.f.receipt("denied", "policy_denied")))
         tampered = copy.deepcopy(pack)

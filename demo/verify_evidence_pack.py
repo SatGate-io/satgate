@@ -63,6 +63,7 @@ UNAVAILABLE_CHECK_REASONS = frozenset({
 UNAVAILABLE_CHECK_PAIRS = {("denied", reason) for reason in UNAVAILABLE_CHECK_REASONS}
 DECISION_REASON_PROFILES = {
     ("allowed", "budget_authorized"): "evaluated",
+    ("held", "held_for_approval"): "verified_not_evaluated",
     ("allowed", "policy_allowed"): "evaluated",
     ("allowed", "observe_unrecorded"): "evaluated",
     ("allowed", "sandbox_no_spend"): "sandbox_no_spend",
@@ -97,11 +98,12 @@ ALLOWED_DECISION_REASONS = {reason for _, reason in DECISION_REASON_PROFILES}
 # Unavailable-check refusal pairs also require this verified-key shape, always:
 # unlike policy_denied/policy_allowed, they have no evaluated-budget variant.
 VERIFIED_NOT_EVALUATED_PAIRS = {
+    ("held", "held_for_approval"),
     ("denied", "policy_denied"),
     ("allowed", "policy_allowed"),
     ("allowed", "observe_unrecorded"),
 } | UNAVAILABLE_CHECK_PAIRS
-NOT_EVALUATED_ONLY_PAIRS = {("allowed", "observe_unrecorded")} | UNAVAILABLE_CHECK_PAIRS
+NOT_EVALUATED_ONLY_PAIRS = {("allowed", "observe_unrecorded"), ("held", "held_for_approval")} | UNAVAILABLE_CHECK_PAIRS
 VERIFIED_NOT_EVALUATED_BUDGET = {"spend_mode": "not_evaluated", "cost_credits": 0}
 VERIFIED_CAPABILITY_AUTHORITY_FIELDS = {
     "budget_id_hash", "budget_subject_hash", "capability_hash", "delegation_budget",
@@ -823,6 +825,17 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
     decision = str(receipt.get("decision", ""))
     decision_reason = str(receipt.get("decision_reason", ""))
     decision_profile = decision_profile_for(receipt)
+    if decision == "held" or decision_reason == "held_for_approval":
+        approval_id = receipt.get("approval_id")
+        checks[f"{prefix}_approval_hold"] = bool(
+            (decision, decision_reason) == ("held", "held_for_approval")
+            and receipt.get("denial_code") == "APPROVAL_REQUIRED"
+            and isinstance(approval_id, str) and re.fullmatch(r"apr_[0-9a-f]{24}", approval_id)
+            and not any(field in receipt for field in RATE_WINDOW_FIELDS + UNRECORDED_FIELDS)
+            and makes_no_balance_claim(receipt)
+        )
+        if not checks[f"{prefix}_approval_hold"]:
+            fail("invalid_approval_hold", "An approval hold must name a pending approval and make no balance or spend claim.")
     if decision_reason in UNAVAILABLE_CHECK_REASONS:
         checks[f"{prefix}_unavailable_check_refusal"] = (
             decision == "denied"

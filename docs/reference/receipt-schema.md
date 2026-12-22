@@ -4,7 +4,7 @@ Status: **v1 canonical schema — on the wire**.
 
 Canonical schema URL: `https://satgate.io/.well-known/satgate-receipt.schema.json`
 
-SatGate receipts are signed decision artifacts. They are the proof spine for authority decisions: allowed, denied, delegated, revoked, and paid. Issuer metadata advertises `satgate.receipt.v1`; acceptor metadata can emit receipt subsets that still validate against this schema.
+SatGate receipts are signed decision artifacts. They are the proof spine for authority decisions: allowed, denied, delegated, revoked, paid, and held. Issuer metadata advertises `satgate.receipt.v1`; acceptor metadata can emit receipt subsets that still validate against this schema.
 
 ## Required fields
 
@@ -16,7 +16,7 @@ Every `satgate.receipt.v1` receipt must include:
 - `evidence_pack_id`: Evidence Pack this receipt rolls into
 - `issuer`: trusted issuer origin used for JWKS discovery after trust-anchor validation
 - `issuer_kid`: issuer signing-key id used to select from issuer JWKS
-- `decision`: one of `allowed`, `denied`, `delegated`, `revoked`, `paid`
+- `decision`: one of `allowed`, `denied`, `delegated`, `revoked`, `paid`, `held`
 - `decision_reason`: stable machine-readable explanation
 - `policy_version`: policy version evaluated for this decision
 - `timestamp`: RFC 3339 / JSON Schema `date-time`
@@ -41,7 +41,7 @@ Acceptor-bound receipts should include both:
 The global receipt decision enum is closed for v1:
 
 ```json
-["allowed", "denied", "delegated", "revoked", "paid"]
+["allowed", "denied", "delegated", "revoked", "paid", "held"]
 ```
 
 Specific profiles can emit a subset. For example, acceptor metadata v0 emits only `allowed`, `denied`, and `paid`; delegation and revocation remain issuer-side authority lifecycle decisions unless a future acceptor profile defines upstream delegation/revocation semantics.
@@ -54,6 +54,7 @@ Gateway receipts use a closed `decision_reason` vocabulary. The public verifier 
 - `budget_backend_error`
 - `capability_expired`
 - `capability_invalid`
+- `held_for_approval`
 - `insufficient_budget`
 - `observe_projected`
 - `observe_unrecorded`
@@ -75,6 +76,10 @@ and the separate `SetSignUnavailableCheckRefusals(true)` are set before serving.
 The latter defaults to false, including after a module upgrade: existing
 sign-every-action deployments do not implicitly opt in to new reason vocabulary.
 Cloud enablement is a separate rollout step, not enabled by this code release.
+
+### Approval hold
+
+`held` / `held_for_approval` means SatGate did not send the call and recorded it for the owner's approval. The receipt binds a verified capability and an `approval_id`, carries the existing `APPROVAL_REQUIRED` code, and makes no credit spend or balance claim. It is not an owner decision or evidence that an order placed. Current verifiers accept historical `denied` / `policy_denied` receipts unchanged; an older verifier may not recognize the new pair.
 
 ### Unavailable-check refusal (explicit producer opt-in)
 

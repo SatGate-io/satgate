@@ -455,14 +455,14 @@ func eaTable() []eaRow {
 		{id: "T21", what: "allowed inside a spending limit, priced", included: true, transports: true, want: spent,
 			opts: eaOpts{gate: true, caveats: []func(*testing.T) string{eaControl(spendDoc200Day)}},
 			run:  eaToolCall(1, "place_crypto_order", order("100"))},
-		{id: "T22", what: "order held for the owner's approval", included: true, transports: true, want: []string{"denied/policy_denied/APPROVAL_REQUIRED"},
+		{id: "T22", what: "order held for the owner's approval", included: true, transports: true, want: []string{"held/held_for_approval/APPROVAL_REQUIRED"},
 			opts: eaOpts{approvals: true, caveats: []func(*testing.T) string{eaControl(askAbove50)}},
 			run:  eaToolCall(1, "place_crypto_order", order("75"))},
 		{id: "T23", what: "order below the approval threshold", included: true, transports: true, want: spent,
 			opts: eaOpts{approvals: true, caveats: []func(*testing.T) string{eaControl(askAbove50)}},
 			run:  eaToolCall(1, "place_crypto_order", order("10"))},
 		{id: "T24", what: "held order, owner approves, agent sends it again", included: true, transports: true,
-			want: []string{"denied/policy_denied/APPROVAL_REQUIRED", "allowed/budget_authorized"},
+			want: []string{"held/held_for_approval/APPROVAL_REQUIRED", "allowed/budget_authorized"},
 			opts: eaOpts{approvals: true, caveats: []func(*testing.T) string{eaControl(askAbove50)}},
 			run: func(e *eaEnv) []*Response {
 				first := e.call(1, "place_crypto_order", order("75"))
