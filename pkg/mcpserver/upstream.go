@@ -1062,7 +1062,7 @@ func (m *UpstreamManager) CallSiblingTool(ctx context.Context, parent string, or
 		return nil, nil, ErrToolTableUnavailable
 	}
 	params, err := json.Marshal(struct {
-		Name string `json:"name"`
+		Name string          `json:"name"`
 		Args json.RawMessage `json:"arguments"`
 	}{match.original, args})
 	if err != nil {
