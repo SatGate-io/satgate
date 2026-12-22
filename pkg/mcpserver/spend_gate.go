@@ -103,8 +103,14 @@ type SpendGate struct {
 	// reads holdings. Wire the same classifier for real calls and checks.
 	// Only a resolved, listed origin matching RobinhoodSellDollarBudgetRule
 	// reaches it. Nil, false or an error preserves ordinary budget accounting.
-	// It skips only dollar windows/symbol caps, never other gates or credits.
+	// It skips only unscoped dollar windows, never other gates or credits.
 	DollarBudgetExempt func(ctx context.Context, call GateCall, order toolcontrols.DollarBudgetOrder) (bool, error)
+
+	// DollarBudgetCountedFraction is the trusted partial-close classifier. A
+	// non-nil fraction between zero and one is the part of the order that
+	// still counts against unscoped dollar windows. Nil, invalid or error
+	// counts the whole order. When set, this supersedes DollarBudgetExempt.
+	DollarBudgetCountedFraction func(context.Context, GateCall, toolcontrols.DollarBudgetOrder) (*big.Rat, error)
 
 	// now is the clock; nil means time.Now. Tests set it.
 	now func() time.Time
@@ -327,14 +333,21 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 
 	// Classification cannot bypass control shape, saved-budget, coverage or
 	// seal validation above. A router label alone grants no exemption.
-	exemptDollars, skippedDollars := false, false
-	if g.DollarBudgetExempt != nil && call.Origin.Listed && call.Origin.Err == nil &&
+	var countedFraction *big.Rat
+	skippedDollars := false
+	if (g.DollarBudgetExempt != nil || g.DollarBudgetCountedFraction != nil) && call.Origin.Listed && call.Origin.Err == nil &&
 		call.Origin.Service != "" && call.Origin.Original != "" &&
 		(call.Origin.Renamed || call.Origin.Original == call.Tool) {
 		if order, ok := toolcontrols.RobinhoodSellDollarBudgetRule.ReadOrderOfCall(
 			call.Params, call.Tool, call.Origin.Service, call.Origin.Original); ok {
-			exempt, err := g.DollarBudgetExempt(ctx, call, order)
-			exemptDollars = exempt && err == nil
+			if g.DollarBudgetCountedFraction != nil {
+				fraction, err := g.DollarBudgetCountedFraction(ctx, call, order)
+				if err == nil && fraction != nil && fraction.Sign() >= 0 && fraction.Cmp(big.NewRat(1, 1)) < 0 {
+					countedFraction = new(big.Rat).Set(fraction)
+				}
+			} else if exempt, err := g.DollarBudgetExempt(ctx, call, order); exempt && err == nil {
+				countedFraction = new(big.Rat)
+			}
 		}
 	}
 
@@ -393,7 +406,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			giveBack()
 			return nil, fmt.Errorf("a spending limit has no counter id")
 		}
-		if exemptDollars && skipsClosingSellDollarLimit(l) {
+		closeApplies := countedFraction != nil && skipsClosingSellDollarLimit(l)
+		if closeApplies && countedFraction.Sign() == 0 {
 			skippedDollars = true
 			continue // no dollar reads, reserves, charges or settlement releases
 		}
@@ -462,6 +476,9 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 				return deny(overMessage(call.Tool, l, sym, rem), rem), nil
 			}
 		}
+		if closeApplies && units > 0 {
+			units = prorateClosingSellUnits(units, countedFraction)
+		}
 		over := func(total int64) *GateRefusal {
 			left := leftUnits(l.MaxUnits(), total)
 			var sharedLeft *int64
@@ -470,7 +487,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			}
 			r := spendRefusalFor(l, sym, overMessage(call.Tool, l, sym, sharedLeft), sharedLeft)
 			r.SpendLimitID = l.ID
-			if l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
+			if closeApplies || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
 				r.Data["cost"] = formatUnits(units)
 				r.Data["remaining"] = formatUnits(left)
 			}
@@ -582,6 +599,23 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			giveBack()
 		},
 	}, nil
+}
+
+// Round the still-counted amount up, never down. The fraction is in (0,1)
+// so the result fits in the original unit count.
+func prorateClosingSellUnits(units int64, fraction *big.Rat) int64 {
+	n := new(big.Int).Mul(big.NewInt(units), fraction.Num())
+	q, rem := new(big.Int).QuoRem(n, fraction.Denom(), new(big.Int))
+	if rem.Sign() != 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	return q.Int64()
+}
+
+// Symbol caps and non-dollar controls apply to the entire order.
+func skipsClosingSellDollarLimit(l toolcontrols.SpendLimit) bool {
+	return len(l.Symbols) == 0 && (l.Window == toolcontrols.WindowDay || l.Window == toolcontrols.WindowWeek) &&
+		(l.Value == argrules.OrderCostBasis || l.Value == "" && toolcontrols.IsDollarField(l.Field))
 }
 
 func spendReceiptBasis(l toolcontrols.SpendLimit) (unit, counts string) {

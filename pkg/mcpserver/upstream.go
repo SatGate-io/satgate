@@ -1018,6 +1018,10 @@ func (m *UpstreamManager) ForwardToolCall(ctx context.Context, toolName string, 
 	if err != nil {
 		return nil, err
 	}
+	if required, _ := ctx.Value(requiredToolClientKey{}).(*toolEntry); required != nil &&
+		(required.client != e.client || required.service != e.service || required.original != e.original || required.exposed != e.exposed) {
+		return nil, ErrToolTableUnavailable
+	}
 	if e.exposed != e.original {
 		// Backstop for rule 7 (see tool_names_gate.go): a token with money
 		// rules never reaches a renamed tool its rules do not name, even if
@@ -1030,6 +1034,47 @@ func (m *UpstreamManager) ForwardToolCall(ctx context.Context, toolName string, 
 		}
 	}
 	return m.sendRequest(ctx, e.client, MethodToolsCall, params, timeout)
+}
+
+type requiredToolClientKey struct{}
+
+// CallSiblingTool calls a listed sibling using the same connected client as
+// parent, not whichever service happens to own the sibling's plain name.
+// The host must authorize the internal read and provide a fresh context with
+// only its own deadline/cancellation, not the agent's dispatch or authority.
+// The returned binder pins any ensuing ForwardToolCall to the checked client.
+func (m *UpstreamManager) CallSiblingTool(ctx context.Context, parent string, origin ToolOrigin, sibling string, args json.RawMessage) (*Response, func(context.Context) context.Context, error) {
+	v := m.listView(ctx)
+	p := v.byName[parent]
+	if p == nil || p.client == nil || origin.Err != nil || !origin.Listed || p.service != origin.Service || p.original != origin.Original {
+		return nil, nil, ErrToolTableUnavailable
+	}
+	var match *toolEntry
+	for _, e := range v.entries {
+		if e.client == p.client && e.service == p.service && e.original == sibling {
+			if match != nil {
+				return nil, nil, ErrToolTableUnavailable
+			}
+			match = e
+		}
+	}
+	if match == nil || ctx.Err() != nil {
+		return nil, nil, ErrToolTableUnavailable
+	}
+	params, err := json.Marshal(struct {
+		Name string `json:"name"`
+		Args json.RawMessage `json:"arguments"`
+	}{match.original, args})
+	if err != nil {
+		return nil, nil, err
+	}
+	resp, err := m.sendRequest(ctx, p.client, MethodToolsCall, params, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	return resp, func(ctx context.Context) context.Context {
+		return context.WithValue(ctx, requiredToolClientKey{}, p)
+	}, nil
 }
 
 // hasDefaultUpstream reports whether ForwardRequest has a service to send to.
