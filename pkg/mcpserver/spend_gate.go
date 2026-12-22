@@ -114,6 +114,9 @@ type SpendGate struct {
 	// PrepareClosingSellCounters authorizes a discount only after the host
 	// has validated the original counter destinations for correction.
 	PrepareClosingSellCounters func(context.Context, GateCall, []ClosingSellCounter) bool
+	// ClosingSellBroker confirms that the listed service is the Robinhood
+	// connector even when its configured name is not "robinhood".
+	ClosingSellBroker func(context.Context, GateCall) bool
 
 	// now is the clock; nil means time.Now. Tests set it.
 	now func() time.Time
@@ -341,8 +344,12 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 	if (g.DollarBudgetExempt != nil || g.DollarBudgetCountedFraction != nil) && call.Origin.Listed && call.Origin.Err == nil &&
 		call.Origin.Service != "" && call.Origin.Original != "" &&
 		(call.Origin.Renamed || call.Origin.Original == call.Tool) {
+		service := call.Origin.Service
+		if g.ClosingSellBroker != nil && g.ClosingSellBroker(ctx, call) {
+			service = "robinhood"
+		}
 		if order, ok := toolcontrols.RobinhoodSellDollarBudgetRule.ReadOrderOfCall(
-			call.Params, call.Tool, call.Origin.Service, call.Origin.Original); ok {
+			call.Params, call.Tool, service, call.Origin.Original); ok {
 			if g.DollarBudgetCountedFraction != nil {
 				fraction, err := g.DollarBudgetCountedFraction(ctx, call, order)
 				if err == nil && fraction != nil && fraction.Sign() >= 0 && fraction.Cmp(big.NewRat(1, 1)) < 0 {
