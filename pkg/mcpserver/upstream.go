@@ -1049,6 +1049,10 @@ func (m *UpstreamManager) CallSiblingTool(ctx context.Context, parent string, or
 	if p == nil || p.client == nil || origin.Err != nil || !origin.Listed || p.service != origin.Service || p.original != origin.Original {
 		return nil, nil, ErrToolTableUnavailable
 	}
+	if required, _ := ctx.Value(requiredToolClientKey{}).(*toolEntry); required != nil &&
+		(required.client != p.client || required.service != p.service || required.original != p.original || required.exposed != p.exposed) {
+		return nil, nil, ErrToolTableUnavailable
+	}
 	var match *toolEntry
 	for _, e := range v.entries {
 		if e.client == p.client && e.service == p.service && e.original == sibling {
