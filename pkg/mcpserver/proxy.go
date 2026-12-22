@@ -1009,6 +1009,22 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 		}
 	}
 
+	if router, ok := p.router.(ValidatedCallRouter); ok {
+		var finish func(context.Context, GateOutcome)
+		ctx, finish = router.BeginValidatedCall(ctx, GateCall{Token: tokenInfo, Tool: tc.Name, Params: req.Params})
+		if finish != nil {
+			var record *dispatchRecord
+			ctx, record = withDispatchRecord(ctx)
+			defer func() {
+				// A panic may interrupt forwarding after the first byte.
+				if !record.forwarded && record.sent.Load() {
+					finish(ctx, GateOutcome{Unknown: true})
+					return
+				}
+				finish(ctx, recordedGateOutcome(record))
+			}()
+		}
+	}
 	// Stateful controls (spending limits, owner approval): see call_gate.go.
 	// After scope and argument rules, before cost, budget and the upstream.
 	// Whatever happens next, the gate is told how the call ended.
@@ -1761,6 +1777,7 @@ func (p *Proxy) recordMCPDecision(ctx context.Context, req *Request, tokenInfo *
 		decision.ControlWindowTotal, decision.ApprovalID = d.WindowTotal, d.ApprovalID
 		decision.ControlShared, decision.ControlSymbol = d.Shared, d.Symbol
 		decision.ControlLimits = d.Limits
+		decision.ClosingSellDollarBudgetExempt = d.ClosingSellDollarBudgetExempt
 	}
 	decision.RouteOrTool = "mcp:tools/call:" + toolName
 	decision.JSONRPCID = string(req.ID)

@@ -185,6 +185,7 @@ func OrderMaxCostWithPolicyOfCall(params json.RawMessage, sentTool, orderTool st
 	return policy.orderCost(orderTool, args)
 }
 
+// orderArgumentsOfCall is shared by valuation and dollar-budget classification.
 func orderArgumentsOfCall(params json.RawMessage, sentTool string) (map[string]json.RawMessage, bool) {
 	if CheckCallShape(params, sentTool) != NumericFieldOK {
 		return nil, false
@@ -334,12 +335,22 @@ func cryptoLimitBuyCost(dollarsRaw json.RawMessage, prices ...json.RawMessage) (
 // case-insensitively, to a list entry. A missing key, null or any other JSON
 // type is not.
 func argIn(args map[string]json.RawMessage, name string, list []string) bool {
+	s, ok := orderString(args, name)
+	return ok && inFoldedList(list, s)
+}
+
+// orderString is the strict string reader shared by valuation and classification.
+func orderString(args map[string]json.RawMessage, name string) (string, bool) {
+	for k := range args {
+		if k != name && strings.EqualFold(k, name) {
+			return "", false
+		}
+	}
 	raw, present := args[name]
 	if !present {
-		return false
+		return "", false
 	}
-	s, ok := jsonString(bytes.TrimSpace(raw))
-	return ok && inFoldedList(list, s)
+	return jsonString(bytes.TrimSpace(raw))
 }
 
 // costOf rounds an exact value up to units and applies the bounds.
