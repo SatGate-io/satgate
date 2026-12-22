@@ -779,6 +779,11 @@ func (m *UpstreamManager) sendRequest(ctx context.Context, client *UpstreamClien
 	defer client.pending.Delete(string(idJSON))
 
 	// Send
+	if arm, _ := ctx.Value(toolSendArmKey{}).(func(context.Context, json.RawMessage) error); method == MethodToolsCall && arm != nil {
+		if err := arm(ctx, params); err != nil {
+			return nil, err
+		}
+	}
 	if err := client.transport.WriteMessage(ctx, data); err != nil {
 		return nil, fmt.Errorf("write to upstream: %w", err)
 	}
@@ -1037,6 +1042,23 @@ func (m *UpstreamManager) ForwardToolCall(ctx context.Context, toolName string, 
 }
 
 type requiredToolClientKey struct{}
+
+// PinToolClient binds a follow-on call to the listed tool's current client.
+func (m *UpstreamManager) PinToolClient(ctx context.Context, tool string, origin ToolOrigin) (func(context.Context) context.Context, error) {
+	p := m.listView(ctx).byName[tool]
+	if ctx.Err() != nil || p == nil || p.client == nil || origin.Err != nil || !origin.Listed || p.service != origin.Service || p.original != origin.Original {
+		return nil, ErrToolTableUnavailable
+	}
+	return func(c context.Context) context.Context { return context.WithValue(c, requiredToolClientKey{}, p) }, nil
+}
+
+type toolSendArmKey struct{}
+
+// WithToolSendArm runs a host's durable dispatch fence on the final params,
+// after route selection and prepared-frame validation but before any write.
+func WithToolSendArm(ctx context.Context, arm func(context.Context, json.RawMessage) error) context.Context {
+	return context.WithValue(ctx, toolSendArmKey{}, arm)
+}
 
 // CallSiblingTool calls a listed sibling using the same connected client as
 // parent, not whichever service happens to own the sibling's plain name.

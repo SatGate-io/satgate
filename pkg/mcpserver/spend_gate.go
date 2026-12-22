@@ -111,6 +111,9 @@ type SpendGate struct {
 	// still counts against unscoped dollar windows. Nil, invalid or error
 	// counts the whole order. When set, this supersedes DollarBudgetExempt.
 	DollarBudgetCountedFraction func(context.Context, GateCall, toolcontrols.DollarBudgetOrder) (*big.Rat, error)
+	// PrepareClosingSellCounters authorizes a discount only after the host
+	// has validated the original counter destinations for correction.
+	PrepareClosingSellCounters func(context.Context, GateCall, []ClosingSellCounter) bool
 
 	// now is the clock; nil means time.Now. Tests set it.
 	now func() time.Time
@@ -391,6 +394,41 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		costs[name] = r
 		return r
 	}
+	// A host with durable post-placement accounting must know the exact
+	// counter/window and the undiscounted amount before admission. If it
+	// cannot establish that liability, apply the ordinary gate instead.
+	if countedFraction != nil && report == nil && g.PrepareClosingSellCounters != nil {
+		var candidates []ClosingSellCounter
+		for _, l := range limits {
+			if !skipsClosingSellDollarLimit(l) {
+				continue
+			}
+			var full int64
+			var ok bool
+			if l.Value != "" {
+				v := valueOf(l)
+				full, ok = v.cost.Units, v.why.Valued()
+			} else {
+				a, why := argrules.ReadNumericField(call.Params, call.Tool, l.Field)
+				if why == argrules.NumericFieldOK {
+					full, ok = amountUnits(a)
+				}
+			}
+			if !ok {
+				countedFraction = nil
+				break
+			}
+			_, _, end := l.WindowBounds(now)
+			candidates = append(candidates, ClosingSellCounter{
+				Reservation: toolcontrols.Reservation{Key: counterKey(call.Token.TenantID, counterName(l), windowIDOf(l, now)),
+					CallID: callID, Units: full, Max: l.MaxUnits(), ExpiresAt: end.Add(counterGrace)},
+				Counted: prorateClosingSellUnits(full, countedFraction),
+			})
+		}
+		if countedFraction != nil && len(candidates) != 0 && !g.PrepareClosingSellCounters(ctx, call, candidates) {
+			countedFraction = nil
+		}
+	}
 
 	for _, l := range limits {
 		sym := ""
@@ -610,6 +648,12 @@ func prorateClosingSellUnits(units int64, fraction *big.Rat) int64 {
 		q.Add(q, big.NewInt(1))
 	}
 	return q.Int64()
+}
+
+// ClosingSellCounter describes the undiscounted and admitted charge.
+type ClosingSellCounter struct {
+	Reservation toolcontrols.Reservation // full ordinary charge, original window
+	Counted     int64                    // units admitted now
 }
 
 // Symbol caps and non-dollar controls apply to the entire order.

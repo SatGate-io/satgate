@@ -155,6 +155,13 @@ type GateOutcome struct {
 	Unknown bool
 }
 
+// ValidatedCallRouter can attach a request-local lifetime to a validated
+// tools/call, before stateful controls run. No callback is carried by the
+// client or retained across calls, including approval retries.
+type ValidatedCallRouter interface {
+	BeginValidatedCall(context.Context, GateCall) (context.Context, func(context.Context, GateOutcome))
+}
+
 // SetCallGate installs g. Call it before the proxy serves requests. With no
 // gate the proxy behaves as before.
 func (p *Proxy) SetCallGate(g CallGate) { p.gate = g }
@@ -268,13 +275,17 @@ func (a *GateAdmission) settle(ctx context.Context, resp *Response, err error) {
 		}
 		return
 	}
+	a.Settle(ctx, recordedGateOutcome(rec))
+}
+
+func recordedGateOutcome(rec *dispatchRecord) GateOutcome {
 	switch rec.classify() {
 	case endRan:
-		a.Settle(ctx, GateOutcome{Succeeded: true})
+		return GateOutcome{Succeeded: true}
 	case endUnknown:
-		a.Settle(ctx, GateOutcome{Unknown: true})
+		return GateOutcome{Unknown: true}
 	default:
-		a.Settle(ctx, GateOutcome{})
+		return GateOutcome{}
 	}
 }
 
