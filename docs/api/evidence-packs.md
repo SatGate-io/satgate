@@ -60,7 +60,11 @@ Response: `application/json`
 }
 ```
 
-This is the signed pack of the newest live call through a promoted agent policy, as `GET /api/agent/pack/<id>` returns it. With no such pack the answer is `404` with `{"error":"pack_not_found"}`.
+This is the signed pack of the newest live call through a promoted agent policy, as `GET /api/agent/pack/<id>` returns it. With no such pack the answer is `404` with `{"error":"pack_not_found"}`. After a restart the gateway returns the pack only when the saved file is still exactly the one it signed; otherwise the answer is the same `404`.
+
+## Go API removed
+
+The Go package `pkg/governance` no longer has `EvidencePack`, `PolicyDecision` or `(*Service).ExportEvidencePack`. They filled a pack from counters, and no receipt in it was signed. Use `GET /api/governance/evidence-pack` with the admin token instead. It returns the signed pack of one live call, the newest, not a summary for a tenant, and `404` when there is none.
 
 ## Authentication
 

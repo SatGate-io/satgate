@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -308,12 +310,38 @@ func TestEvidenceExportDamagedRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// change rewrites part of the newest saved pack.
+	change := func(old, new string) func(t *testing.T, record, packs, older, newest string) {
+		return func(t *testing.T, _, packs, _, newest string) {
+			t.Helper()
+			path := filepath.Join(packs, newest+".json")
+			raw, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(raw), old) {
+				t.Fatalf("saved pack has no %s: %v", old, err)
+			}
+			write(t, path, strings.ReplaceAll(string(raw), old, new))
+		}
+	}
 	for name, damage := range map[string]func(t *testing.T, record, packs, older, newest string){
-		"missing":   func(t *testing.T, record, _, _, _ string) { remove(t, record) },
-		"empty":     func(t *testing.T, record, _, _, _ string) { write(t, record, "") },
-		"truncated": func(t *testing.T, record, _, _, newest string) { write(t, record, newest[:len(newest)-1]) },
-		"garbage":   func(t *testing.T, record, _, _, _ string) { write(t, record, "\x00\xff{") },
-		"path":      func(t *testing.T, record, _, older, _ string) { write(t, record, "../packs/"+older) },
+		"missing": func(t *testing.T, record, _, _, _ string) { remove(t, record) },
+		"empty":   func(t *testing.T, record, _, _, _ string) { write(t, record, "") },
+		"id only": func(t *testing.T, record, _, _, newest string) { write(t, record, newest) },
+		"truncated": func(t *testing.T, record, _, _, _ string) {
+			raw, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, record, string(raw[:len(raw)-4]))
+		},
+		"another id": func(t *testing.T, record, _, older, newest string) {
+			raw, err := os.ReadFile(record)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, record, strings.Replace(string(raw), newest, older, 1))
+		},
+		"garbage": func(t *testing.T, record, _, _, _ string) { write(t, record, "\x00\xff{") },
+		"path":    func(t *testing.T, record, _, older, _ string) { write(t, record, "../packs/"+older) },
 		"unreadable": func(t *testing.T, record, _, _, _ string) {
 			remove(t, record)
 			if err := os.Mkdir(record, 0o700); err != nil {
@@ -331,6 +359,14 @@ func TestEvidenceExportDamagedRecord(t *testing.T) {
 			}
 			write(t, filepath.Join(packs, newest+".json"), string(raw))
 		},
+		"pack field changed":    change(`"environment":"runtime"`, `"environment":"audited"`),
+		"pack field added":      change(`{"budget_state"`, `{"a":1,"budget_state"`),
+		"receipt changed":       change(`"route_or_tool":"/orders"`, `"route_or_tool":"/refunds"`),
+		"receipt proof removed": change(`"signature":"ed25519:`, `"signature":"`),
+		"pack spaced":           change(`"settlement":false`, `"settlement": false`),
+		"another signing key": func(t *testing.T, record, _, _, _ string) {
+			remove(t, filepath.Join(filepath.Dir(record), "signing-key.json"))
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -340,8 +376,50 @@ func TestEvidenceExportDamagedRecord(t *testing.T) {
 			older := livePack(t, gw, "/orders", http.StatusOK)
 			newest := livePack(t, gw, "/orders", http.StatusOK)
 			damage(t, filepath.Join(dir, "latest-live-pack"), filepath.Join(dir, "packs"), older, newest)
-			wantNoExport(t, exportGateway(t, upstream))
+			next := exportGateway(t, upstream)
+			wantNoExport(t, next)
+			// Reading the saved pack by its id does not make it the export.
+			adminGet(next, "/api/agent/pack/"+newest)
+			wantNoExport(t, next)
+			wantExport(t, next, livePack(t, next, "/orders", http.StatusOK))
 		})
+	}
+}
+
+// The record covers fields the receipt does not sign.
+func TestLatestLiveRecordCoversTheWholePack(t *testing.T) {
+	dir := t.TempDir()
+	pub, key := loadAgentKey(dir)
+	pack := map[string]any{"evidence_pack_id": "ep_1", "identity_fingerprint": "abc", "upstream_status": 200}
+	path := filepath.Join(dir, "packs", "ep_1.json")
+	saveLatestLive(dir, pack, key)
+	if got := loadLatestLive(dir, pub); got != nil {
+		t.Fatalf("record without its pack: %v", got)
+	}
+	for body, want := range map[string]bool{
+		`{"evidence_pack_id":"ep_1","identity_fingerprint":"abc","upstream_status":200}`: true,
+		`{"evidence_pack_id":"ep_1","identity_fingerprint":"abd","upstream_status":200}`: false,
+		`{"evidence_pack_id":"ep_1","upstream_status":200}`:                              false,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := loadLatestLive(dir, pub)
+		if (got != nil) != want || want && got["identity_fingerprint"] != "abc" {
+			t.Fatalf("%s: restored %v, want restored %v", body, got, want)
+		}
+	}
+
+	// A record never leads outside the pack folder, signed or not.
+	body := []byte(`{"evidence_pack_id":"ep_2"}`)
+	record := "../ep_2\n" + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, latestLiveMessage(body)))
+	for file, content := range map[string][]byte{filepath.Join(dir, "ep_2.json"): body, latestLivePath(dir): []byte(record)} {
+		if err := os.WriteFile(file, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := loadLatestLive(dir, pub); got != nil {
+		t.Fatalf("restored a file outside the pack folder: %v", got)
 	}
 }
 

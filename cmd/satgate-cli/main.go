@@ -652,7 +652,7 @@ func readLine(reader *bufio.Reader) string {
 func cmdEvidencePack() {
 	cfg := mustLoadConfig()
 	if len(os.Args) < 3 || os.Args[2] != "export" {
-		fmt.Println("Usage: satgate-cli proof export [--tenant <id>]")
+		fmt.Println("Usage: SATGATE_ADMIN_TOKEN=<admin token> satgate-cli proof export > evidence.json")
 		os.Exit(1)
 	}
 

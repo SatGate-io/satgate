@@ -1698,9 +1698,9 @@ func (g *Gateway) handleExportEvidencePack(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid or missing X-Admin-Token"})
 		return
 	}
-	id := g.latestLivePackID()
-	pack := g.agentPackByID(id)
-	if pack == nil || pack["evidence_pack_id"] != id {
+	pack := g.latestLivePack()
+	id, _ := pack["evidence_pack_id"].(string)
+	if id == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
 		return
 	}

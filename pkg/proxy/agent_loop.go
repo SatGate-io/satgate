@@ -90,7 +90,7 @@ type agentLoop struct {
 	// liveMu orders live packs: they are signed, stored and recorded as the
 	// newest one at a time. It is taken before mu.
 	liveMu     sync.Mutex
-	latestLive string // id of the newest live pack; guarded by mu
+	latestLive map[string]any // the newest live pack, never changed once stored; guarded by mu
 }
 
 func (g *Gateway) restoreAgentRoutes() {
@@ -112,7 +112,7 @@ func (g *Gateway) loop() *agentLoop {
 			privateKey: priv,
 			kid:        agentKid(pub),
 			packDir:    dir,
-			latestLive: loadLatestLive(dir),
+			latestLive: loadLatestLive(dir, pub),
 		}
 		g.restoreAgentPolicies()
 	})
@@ -418,15 +418,7 @@ func (g *Gateway) installPromotedPolicy(policy *agentPolicy) error {
 }
 
 func (g *Gateway) getAgentPack(w http.ResponseWriter, r *http.Request) {
-	pack := g.agentPackByID(strings.TrimPrefix(r.URL.Path, "/api/agent/pack/"))
-	if pack == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
-		return
-	}
-	writeJSON(w, http.StatusOK, pack)
-}
-
-func (g *Gateway) agentPackByID(id string) map[string]any {
+	id := strings.TrimPrefix(r.URL.Path, "/api/agent/pack/")
 	loop := g.loop()
 	loop.mu.Lock()
 	pack := loop.packs[id]
@@ -434,12 +426,17 @@ func (g *Gateway) agentPackByID(id string) map[string]any {
 	if pack == nil {
 		pack = g.loadAgentPack(id)
 	}
-	return pack
+	if pack == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, pack)
 }
 
-// latestLivePackID returns the id of the newest pack recordLivePack stored,
-// or "" when none is known.
-func (g *Gateway) latestLivePackID() string {
+// latestLivePack returns the newest pack recordLivePack stored, or nil when
+// none is known. It never comes from loop.packs, which also holds packs read
+// back from the folder unchecked.
+func (g *Gateway) latestLivePack() map[string]any {
 	loop := g.loop()
 	loop.mu.Lock()
 	defer loop.mu.Unlock()
@@ -598,9 +595,9 @@ func (g *Gateway) recordLivePack(route *config.Route, r *http.Request, code int,
 	loop.mu.Lock()
 	id, _ := pack["evidence_pack_id"].(string)
 	loop.packs[id] = pack
-	loop.latestLive = id
+	loop.latestLive = pack
 	loop.mu.Unlock()
-	saveLatestLive(loop.packDir, id)
+	saveLatestLive(loop.packDir, pack, loop.privateKey)
 	_ = g.saveAgentPack(pack)
 	return id
 }
@@ -779,35 +776,62 @@ func (g *Gateway) loadAgentPack(id string) map[string]any {
 	return pack
 }
 
-// latestLivePath is the file next to the packs that holds the newest live
-// pack's id.
+// latestLivePath is the file next to the packs that records the newest live
+// pack: its id, then this gateway's signature over the whole pack as saved.
 func latestLivePath(dir string) string {
 	return filepath.Join(dir, "latest-live-pack")
 }
 
-// saveLatestLive records id before its pack is saved, so the record never
-// names an older pack than the newest saved one. If id cannot be written the
-// record is removed: after a restart no pack is better than an older one.
-func saveLatestLive(dir, id string) {
+// latestLiveMessage is what that signature covers. The first line keeps it
+// apart from a signed receipt, which starts with a brace.
+func latestLiveMessage(raw []byte) []byte {
+	return append([]byte("satgate.latest-live-pack.v1\n"), raw...)
+}
+
+// saveLatestLive records a pack before saveAgentPack saves it, so the record
+// never names an older pack than the newest saved one. If it cannot be
+// written the record is removed: after a restart no pack is better than an
+// older one.
+func saveLatestLive(dir string, pack map[string]any, key ed25519.PrivateKey) {
 	if dir == "" {
 		return
 	}
 	path := latestLivePath(dir)
-	if err := writeAtomic(path, []byte(id)); err != nil {
+	raw, err := json.Marshal(pack)
+	if err == nil {
+		id, _ := pack["evidence_pack_id"].(string)
+		sig := ed25519.Sign(key, latestLiveMessage(raw))
+		err = writeAtomic(path, []byte(id+"\n"+base64.RawURLEncoding.EncodeToString(sig)))
+	}
+	if err != nil {
 		log.Error().Err(err).Msg("Newest live pack not recorded")
 		_ = os.Remove(path)
 	}
 }
 
-func loadLatestLive(dir string) string {
+// loadLatestLive returns the newest live pack an earlier run recorded, or nil
+// unless the saved file is, byte for byte, what this gateway signed.
+func loadLatestLive(dir string, key ed25519.PublicKey) map[string]any {
 	if dir == "" {
-		return ""
+		return nil
 	}
-	raw, err := os.ReadFile(latestLivePath(dir))
+	record, err := os.ReadFile(latestLivePath(dir))
 	if err != nil {
-		return ""
+		return nil
 	}
-	return string(raw)
+	id, encoded, _ := strings.Cut(string(record), "\n")
+	sig, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || !safePackID(id) {
+		log.Error().Msg("Newest live pack not restored: its record is damaged")
+		return nil
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "packs", id+".json"))
+	var pack map[string]any
+	if err != nil || !ed25519.Verify(key, latestLiveMessage(raw), sig) || json.Unmarshal(raw, &pack) != nil {
+		log.Error().Str("evidence_pack_id", id).Msg("Newest live pack not restored: the saved pack is missing or is not the one this gateway signed")
+		return nil
+	}
+	return pack
 }
 
 func safePackID(id string) bool {
