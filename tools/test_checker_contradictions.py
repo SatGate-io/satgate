@@ -101,8 +101,9 @@ def loop_names():
     """The names that writer puts in the signed receipt, and in the outer part."""
     source = (ROOT / 'pkg/proxy/agent_loop.go').read_text()
     body = source[source.index(') evidencePack('):]
-    signed, outer = body[:body.index('\n}\n')].split('payload := jcs(receipt)')
-    return tuple(set(re.findall(r'^\t\t"(\w+)":', part, re.M)) for part in (signed, outer))
+    signed, outer = body[:body.index('\n}\n')].split('\treturn map[string]any{\n')
+    literal, later = r'^\t\t"(\w+)":', r'^\treceipt\["(\w+)"\] = '
+    return {*re.findall(literal, signed, re.M), *re.findall(later, signed, re.M)}, set(re.findall(literal, outer, re.M))
 
 
 def honest_pack(f, profile):
@@ -167,7 +168,7 @@ class Contradictions(unittest.TestCase):
         """Read from the writer, so a copy added there without a check fails here."""
         signed, outer = loop_names()
         copies = (signed & outer) - {'schema_version'}
-        self.assertLessEqual({'decision', 'issuer', 'upstream_contacted', 'settlement'}, copies)
+        self.assertLessEqual({'decision', 'issuer', 'upstream_contacted', 'settlement', 'receipt_hash'}, copies)
         honest = loop_pack(self.f)
         for name in sorted(copies):
             value = honest[name]
@@ -234,6 +235,24 @@ class Contradictions(unittest.TestCase):
         for label, valid in (('1 credit = $0.000001', True), ('1 credit = $1000', False)):
             pack['budget_state']['credit_unit'] = label
             self.assertIs(self.verify(CHECKERS['tools'], pack)['valid'], valid, label)
+
+    def test_null_is_refused_in_every_listed_field_in_both_copies(self):
+        """The gateway leaves a field out or writes a value, never null, whether or not the receipt signs one."""
+        for profile in (EVALUATED, NO_BALANCE, PROJECTED, LOOP):
+            honest = honest_pack(self.f, profile)
+            for surface, module in CHECKERS.items():
+                if profile is LOOP and surface == 'demo':
+                    continue  # That copy does not accept this writer's Packs at all.
+                self.assertTrue(self.verify(module, honest)['valid'])
+                for path, _, _ in module.OUTER_COPIES:
+                    dotted = '.'.join(path)
+                    pack = copy.deepcopy(honest)
+                    if len(path) == 2 and path[0] not in pack:
+                        continue
+                    with self.subTest(surface=surface, profile=profile, field=dotted):
+                        result = self.verify(module, with_outer(pack, dotted, None))
+                        self.assertFalse(result['valid'])
+                        self.assertTrue(any(f'pack.{dotted} ' in reason for reason in result['reasons']), result['reasons'])
 
     def lying_pack(self):
         pack = copy.deepcopy(self.pack)

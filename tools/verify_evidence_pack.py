@@ -978,7 +978,8 @@ ARCHIVE_FIELDS = (
 # The outer part of a Pack is not signed. These are its fields that repeat a
 # signed fact: where the copy is, where the signed value is (the first one that
 # is filled in counts), and what the gateway writes when nothing is signed there
-# (None: it leaves the field out).
+# (None: it leaves the field out). It never writes null in any of them, so null
+# is refused.
 # Both distributed copies carry this block; tools/test_checker_contradictions.py
 # holds them to the same text and the same cases.
 OUTER_COPIES = (
@@ -1040,7 +1041,7 @@ def check_outer_copies(pack: dict[str, Any], primary: dict[str, Any], checks: di
                 if signed is not None and signed != "":
                     expected = signed
                     break
-            if not strict_json_equal(outer, expected):
+            if outer is None or not strict_json_equal(outer, expected):
                 mismatch(path, ".".join(sources[0]))
     for block in ("correlation", "request_context", "budget_state"):
         if block in pack and not isinstance(pack[block], dict):

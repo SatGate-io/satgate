@@ -57,7 +57,10 @@ type, and refuse any difference:
 Apart from these and the mirrors above, no outer name is compared. A field that
 is absent is not compared either, because older Packs may lack it; the presence
 rules above are unchanged. Where the receipt signs no value, only what the
-gateway writes in that case is accepted (an empty string for a name or id).
+gateway writes in that case is accepted: an empty string for a name or id, `0`
+for `cost_credits`, `1 credit = $0.000001` for `credit_unit`, and no field at
+all for the others. `null` is refused in every listed field, because the
+gateway never writes it there.
 These checks do not extend the signature: every other outer field, such as
 `caveat` or `archived_at`, is still unsigned.
 
