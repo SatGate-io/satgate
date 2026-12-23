@@ -19,6 +19,17 @@ import (
 // horizon is a final no-op, as it always was.
 const PendingHorizon = 48 * time.Hour
 
+// The two payload versions. Ordinary work is version 1. A row stored at the
+// one-way write boundary (EnteredDispatch) is version 2 for its whole life. It
+// may still be withdrawn, and a server from before entered dispatch does not
+// know that: it would publish the billed allow, fail before the debit and leave
+// the row withdrawable. Every such server refuses any version but 1 before it
+// publishes, debits or ages out, and leaves the row open with its hold.
+const (
+	pendingWorkVersion    = 1
+	pendingEnteredVersion = 2
+)
+
 // PendingWork is a versioned, self-contained recovery instruction. Receipt is an
 // already signed envelope, NOT instructions to sign again. BudgetData captures
 // immutable billing facts. Never persist closures, request bodies or credentials.
@@ -33,6 +44,20 @@ type PendingWork struct {
 	EnteredDispatch bool `json:",omitempty"`
 	// Recovery is transient: credential delivery is unconfirmed after a crash.
 	Recovery bool `json:"-"`
+}
+
+// SupportedVersion reports whether this server may store and settle w: version
+// 1, or version 2 for entered dispatch only. Entered rows stored as version 1
+// by an earlier release still settle. A store's Save uses the same rule.
+func (w PendingWork) SupportedVersion() bool {
+	return w.Version == pendingWorkVersion || (w.Version == pendingEnteredVersion && w.EnteredDispatch)
+}
+
+// enteredDispatchWork is w as it is stored at the write boundary. The version
+// is set here, before Save, so that ResolveSave compares the same payload.
+func enteredDispatchWork(w PendingWork) PendingWork {
+	w.Version, w.EnteredDispatch = pendingEnteredVersion, true
+	return w
 }
 
 type PendingDisposition string
@@ -169,7 +194,7 @@ func (ea *everyAction) preparePending(ctx context.Context, r PendingRecord) (con
 	if err != nil {
 		return ctx, nil, &pendingBudgetError{err}
 	}
-	prep := &pendingPreparation{work: PendingWork{Version: 1, Record: r, BudgetData: data}}
+	prep := &pendingPreparation{work: PendingWork{Version: pendingWorkVersion, Record: r, BudgetData: data}}
 	return context.WithValue(ctx, pendingPreparationKey{}, prep), prep, nil
 }
 
@@ -260,7 +285,7 @@ func pendingFailureResponse(id json.RawMessage, tool string, err error) *Respons
 	return proofUnavailableResponse(id, tool)
 }
 func (ea *everyAction) resolveDurable(ctx context.Context, w PendingWork) (PendingDisposition, error) {
-	if w.Version != 1 {
+	if !w.SupportedVersion() {
 		return "", errors.New("unsupported pending version")
 	}
 	if time.Since(w.Record.Minute) > PendingHorizon && !w.EnteredDispatch && !ea.closesGaps() {
@@ -339,7 +364,7 @@ func (ea *everyAction) durableGap(ctx context.Context, slot *pendingSlot, call M
 // durableGapWork is durableGap that also returns the work it tried to store.
 func (ea *everyAction) durableGapWork(ctx context.Context, slot *pendingSlot, call MCPWindowedCall) (PendingWork, error) {
 	r := PendingRecord{ID: call.ReportID, Kind: PendingGap, TenantID: call.Decision.TenantID, TokenID: call.Decision.TokenID, BudgetID: call.Decision.BudgetID, Method: call.Decision.MCPMethod, Tool: receiptTool(call.Decision.ToolName), Minute: call.WindowStart, Since: time.Now().UTC()}
-	w := PendingWork{Version: 1}
+	w := PendingWork{Version: pendingWorkVersion}
 	if prep, _ := ctx.Value(pendingPreparationKey{}).(*pendingPreparation); prep != nil {
 		// Durable Observe also holds money until its gap is stored. Otherwise a
 		// refused gap could leave an already-funded child whose key never left.
