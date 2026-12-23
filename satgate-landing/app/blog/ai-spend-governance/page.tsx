@@ -2,11 +2,12 @@ import Link from 'next/link';
 import { ArrowLeft, Calendar, Clock } from 'lucide-react';
 
 export const metadata = {
-  title: 'AI Spend Governance: Control Usage-Based AI Costs Before They Scale',
+  title: 'AI Cost Governance: Enforce Budgets Before the Call',
   description:
-    'Why usage-based AI pricing, agentic workflows, and tool-calling systems require spend governance before the request goes through, not just dashboards after the bill arrives.',
+    'AI cost governance software for agent spend. SatGate enforces the budget before the API call and signs a receipt for each allow or refusal.',
   alternates: { canonical: 'https://satgate.io/blog/ai-spend-governance' },
   keywords: [
+    'AI cost governance',
     'AI spend governance',
     'enterprise AI cost control',
     'usage-based AI pricing',
@@ -19,9 +20,9 @@ export const metadata = {
     'budget enforcement before the request goes through',
   ],
   openGraph: {
-    title: 'AI Spend Governance: Control Usage-Based AI Costs Before They Scale',
+    title: 'AI Cost Governance: Enforce Budgets Before the Call',
     description:
-      'Flat-rate AI hid the economics. Agentic AI exposes them. Enterprises need Observe, Control, Prove for spend before execution.',
+      'AI cost governance software for agent spend. SatGate enforces the budget before the API call and signs a receipt for each allow or refusal.',
     url: 'https://satgate.io/blog/ai-spend-governance',
     type: 'article',
     publishedTime: '2026-05-22T00:00:00Z',
@@ -29,9 +30,9 @@ export const metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'AI Spend Governance: Control Usage-Based AI Costs Before They Scale',
+    title: 'AI Cost Governance: Enforce Budgets Before the Call',
     description:
-      'Usage-based AI pricing makes cost an operating risk. The answer is governance before the request goes through: Observe, Control, Prove.',
+      'AI cost governance software for agent spend. SatGate enforces the budget before the API call and signs a receipt for each allow or refusal.',
   },
 };
 
@@ -39,12 +40,12 @@ export default function AiSpendGovernanceBlogPage() {
   const articleJsonLd = {
     '@context': 'https://schema.org',
     '@type': 'TechArticle',
-    headline: 'AI Spend Governance: Control Usage-Based AI Costs Before They Scale',
+    headline: 'AI Cost Governance: Enforce Budgets Before the Call',
     description: metadata.description,
     author: { '@type': 'Organization', name: 'SatGate' },
     publisher: { '@type': 'Organization', name: 'SatGate', url: 'https://satgate.io' },
     datePublished: '2026-05-22',
-    dateModified: '2026-05-22',
+    dateModified: '2026-11-30',
     mainEntityOfPage: 'https://satgate.io/blog/ai-spend-governance',
     about: [
       { '@type': 'Thing', name: 'AI spend governance' },
@@ -113,7 +114,7 @@ export default function AiSpendGovernanceBlogPage() {
             <span className="px-2 py-1 rounded-full bg-yellow-900/30 border border-yellow-500/30 text-yellow-300 text-xs font-mono">Economic Firewall</span>
           </div>
 
-          <h1 className="text-4xl font-bold mb-4">AI Spend Governance: Control Usage-Based AI Costs Before They Scale</h1>
+          <h1 className="text-4xl font-bold mb-4">AI Cost Governance: Enforce Budgets Before the Call</h1>
 
           <div className="mb-6 rounded-2xl border border-yellow-900/60 bg-yellow-950/20 p-5">
             <p className="mb-2 text-sm font-semibold uppercase tracking-[0.2em] text-yellow-300">Short answer</p>
