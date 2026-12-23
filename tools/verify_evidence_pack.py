@@ -977,12 +977,17 @@ ARCHIVE_FIELDS = (
 
 # The outer part of a Pack is not signed. These are its fields that repeat a
 # signed fact: where the copy is, where the signed value is (the first one that
-# is filled in counts), and what the gateway writes when nothing is signed there.
+# is filled in counts), and what the gateway writes when nothing is signed there
+# (None: it leaves the field out).
 # Both distributed copies carry this block; tools/test_checker_contradictions.py
 # holds them to the same text and the same cases.
 OUTER_COPIES = (
     (("tenant_id",), (("metadata", "tenant_id"),), ""),
     (("request_id",), (("metadata", "request_id"),), ""),
+    (("upstream_contacted",), (("upstream_contacted",),), None),
+    (("upstream_status",), (("upstream_status",),), None),
+    (("settlement",), (("settlement",),), None),
+    (("provider_price_status",), (("provider_price_status",),), None),
     (("correlation", "evidence_pack_id"), (("evidence_pack_id",),), ""),
     (("correlation", "receipt_id"), (("receipt_id",),), ""),
     (("correlation", "receipt_hash"), (("receipt_hash",),), ""),

@@ -66,6 +66,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
@@ -186,8 +187,14 @@ def parse_time(value: Any) -> datetime | None:
     return vep.parse_rfc3339(value, [], [], "time")
 
 
-def warn_if_range_not_over(p: Problems, end: datetime, generated_at: datetime) -> None:
-    if end > generated_at:
+def warn_if_range_not_over(p: Problems, end: str, generated_at: str) -> None:
+    """Both are valid times. parse_time keeps six digits of a second; this
+    compares every digit written."""
+    def instant(value: str) -> tuple[Any, str]:
+        fraction = re.search(r"\.([0-9]+)", value)
+        return parse_time(value).replace(microsecond=0), (fraction.group(1).rstrip("0") if fraction else "")
+
+    if instant(end) > instant(generated_at):
         p.warn("range_not_over_when_made", "the record was made before the end of its range; calls made after generated_at are not in it")
 
 
@@ -332,7 +339,7 @@ def verify_record(
     if start is None or end is None or generated_at is None or not start < end:
         p.problem("manifest_fields", "manifest_range_invalid", "manifest.from, manifest.to and manifest.generated_at must be times, with from before to")
     else:
-        warn_if_range_not_over(p, end, generated_at)
+        warn_if_range_not_over(p, manifest["to"], manifest["generated_at"])
     issuer = manifest.get("issuer")
 
     # Count, hashes: nothing dropped between the first and the last.

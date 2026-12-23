@@ -8,6 +8,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -28,11 +29,16 @@ OTHER = '00000000-0000-4000-8000-00000000dead'
 
 EVALUATED, NO_BALANCE, PROJECTED = (
     ('allowed', 'budget_authorized'), ('denied', 'auth_missing'), ('allowed', 'observe_projected'))
-# Every outer field the gateway writes as a copy of a signed value: the receipt
+LOOP = 'the Pack this repository\'s own gateway writes'
+# Every outer field a gateway writes as a copy of a signed value: the receipt
 # that carries it, another value of the same type, and another type.
 PAIRS = {
     'tenant_id': (EVALUATED, OTHER, 7),
     'request_id': (EVALUATED, 'another-request', ['test-request']),
+    'upstream_contacted': (LOOP, False, 1),
+    'upstream_status': (LOOP, 500, '200'),
+    'settlement': (LOOP, True, 0),
+    'provider_price_status': (LOOP, 'KNOWN', None),
     'correlation.evidence_pack_id': (EVALUATED, 'another-pack', None),
     'correlation.receipt_id': (EVALUATED, 'another-receipt', 1),
     'correlation.receipt_hash': (EVALUATED, 'sha256:' + 'A' * 43, None),
@@ -73,6 +79,34 @@ def gateway_pack(f, profile, receipt=None):
         'evidence_pack_id', 'receipt_id', 'receipt_hash', 'route_or_tool', 'decision', 'decision_reason')})
     pack['request_context'] = dict(meta, route_or_tool=signed['route_or_tool'])
     return f.archive(pack)
+
+
+def loop_pack(f):
+    """A Pack shaped like evidencePack in pkg/proxy/agent_loop.go makes it."""
+    signed = f.sign(dict(
+        schema_version='satgate.receipt.v1', schema_url='https://satgate.io/.well-known/satgate-receipt.schema.json',
+        canonicalization='jcs-rfc8785', hash_algorithm='sha256', signature_algorithm='ed25519',
+        issuer='https://issuer.example', issuer_kid='test-key', receipt_id='test-receipt', evidence_pack_id='test-pack',
+        decision='allowed', decision_reason='policy_allowed', policy_version='test-policy', route_or_tool='/synthetic',
+        timestamp='2026-01-01T00:00:00Z', issued_at='2026-01-01T00:00:00Z', capability_hash='sha256:' + 'a' * 64,
+        upstream_contacted=True, upstream_status=200, provider_price_status='UNKNOWN', settlement=False,
+        metadata={'public_key_ed25519_b64': f.x}))
+    pack = {name: signed[name] for name in (
+        'evidence_pack_id', 'receipt_id', 'issuer', 'decision', 'decision_reason', 'route_or_tool', 'capability_hash',
+        'receipt_hash', 'settlement', 'provider_price_status', 'upstream_contacted', 'upstream_status')}
+    return dict(pack, schema_version='satgate.evidence_pack.v1', budget_state={}, environment='runtime', receipts=[signed])
+
+
+def loop_names():
+    """The names that writer puts in the signed receipt, and in the outer part."""
+    source = (ROOT / 'pkg/proxy/agent_loop.go').read_text()
+    body = source[source.index(') evidencePack('):]
+    signed, outer = body[:body.index('\n}\n')].split('payload := jcs(receipt)')
+    return tuple(set(re.findall(r'^\t\t"(\w+)":', part, re.M)) for part in (signed, outer))
+
+
+def honest_pack(f, profile):
+    return loop_pack(f) if profile is LOOP else gateway_pack(f, profile)
 
 
 def with_outer(pack, dotted, value=None, drop=False):
@@ -124,10 +158,29 @@ class Contradictions(unittest.TestCase):
                     result = self.verify(module, pack)
                     self.assertTrue(result['valid'], result['reasons'])
                     self.assertEqual(result, self.verify(BEFORE[surface], pack))
+        pack = loop_pack(self.f)
+        self.assertTrue(self.verify(CHECKERS['tools'], pack)['valid'])
+        for surface, module in CHECKERS.items():
+            self.assertEqual(self.verify(module, pack), self.verify(BEFORE[surface], pack), surface)
+
+    def test_every_copy_this_repositorys_gateway_writes_is_compared(self):
+        """Read from the writer, so a copy added there without a check fails here."""
+        signed, outer = loop_names()
+        copies = (signed & outer) - {'schema_version'}
+        self.assertLessEqual({'decision', 'issuer', 'upstream_contacted', 'settlement'}, copies)
+        honest = loop_pack(self.f)
+        for name in sorted(copies):
+            value = honest[name]
+            lie = not value if isinstance(value, bool) else value + (1 if isinstance(value, int) else '-other')
+            for surface, module in CHECKERS.items():
+                with self.subTest(surface=surface, field=name):
+                    result = self.verify(module, with_outer(honest, name, lie))
+                    self.assertFalse(result['valid'])
+                    self.assertTrue(any(f'pack.{name} ' in reason for reason in result['reasons']), result['reasons'])
 
     def test_every_pair_changed_value_changed_type_and_absent(self):
         for dotted, (profile, value, other_type) in PAIRS.items():
-            honest = gateway_pack(self.f, profile)
+            honest = honest_pack(self.f, profile)
             code = 'budget_state_mismatch' if dotted.startswith('budget_state.') else 'pack_primary_mismatch'
             for surface, module in CHECKERS.items():
                 for case, lie in (('value', value), ('type', other_type)):
@@ -171,6 +224,7 @@ class Contradictions(unittest.TestCase):
                 self.assertTrue(self.verify(module, honest)['valid'])
                 for dotted in ('tenant_id', 'correlation.request_id', 'request_context.method'):
                     self.assertFalse(self.verify(module, with_outer(honest, dotted, 'invented'))['valid'], dotted)
+                self.assertFalse(self.verify(module, with_outer(honest, 'settlement', True))['valid'])
         # An evaluated receipt that signs no credit unit: the old default label.
         receipt = self.f.receipt(*EVALUATED)
         unit = receipt['budget'].pop('credit_unit')
@@ -307,6 +361,23 @@ class Contradictions(unittest.TestCase):
                                          ('2026-01-02T00:00:01Z', False)):
                 with self.subTest(status=status, generated_at=generated_at):
                     code, result = self.record_cli(records.text(*self.record(generated_at=generated_at, **terminal)))
+                    self.assertEqual((code, result['status'], result['problems']), (exit_code, status, []))
+                    self.assertEqual([w['code'] for w in result['warnings']],
+                                     ['range_not_over_when_made'] if warned else [])
+
+    def test_range_warning_compares_every_digit_written(self):
+        cut = dict(schema_version=records.REC.TRUNCATED_SCHEMA, truncated=True, truncation_reason='test_cutoff')
+        for to, generated_at, warned in (
+                ('2026-01-02T00:00:00.000000001Z', '2026-01-02T00:00:00Z', True),
+                ('2026-01-02T00:00:00.0000005Z', '2026-01-02T00:00:00.00000049Z', True),
+                ('2026-01-02T00:00:00.000000001Z', '2026-01-02T01:00:00+01:00', True),
+                ('2026-01-02T00:00:00.000000001Z', '2026-01-02T01:00:00.000000001+01:00', False),
+                ('2026-01-02T00:00:00.000000001Z', '2026-01-02T00:00:00.000000002Z', False),
+                ('2026-01-02T00:00:00.10Z', '2026-01-02T00:00:00.1Z', False),
+                ('2026-01-02T00:00:00.9Z', '2026-01-02T00:00:01Z', False)):
+            for terminal, status, exit_code in (({}, 'complete', 0), (cut, 'truncated', 4)):
+                with self.subTest(status=status, to=to, generated_at=generated_at):
+                    code, result = self.record_cli(records.text(*self.record(to=to, generated_at=generated_at, **terminal)))
                     self.assertEqual((code, result['status'], result['problems']), (exit_code, status, []))
                     self.assertEqual([w['code'] for w in result['warnings']],
                                      ['range_not_over_when_made'] if warned else [])

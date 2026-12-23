@@ -41,16 +41,23 @@ field name; budget-state mismatches emit `budget_state_mismatch`.
 
 ### The outer part must agree with the signed receipt
 
-The outer part of a Pack is not signed. Where it repeats a signed value, both
-copies compare the two, in value and JSON type, and refuse any difference:
-`tenant_id`, `request_id`, every field of `correlation` (`evidence_pack_id`,
-`receipt_id`, `receipt_hash`, `tenant_id`, `request_id`, `route_or_tool`,
-`decision`, `decision_reason`) and of `request_context` (`tenant_id`,
-`request_id`, `method`, `path`, `route_or_tool`), and in `budget_state` also
-`credit_unit`, `spend_mode`, `cost_credits` and `projected_cost_credits`. A
-field that is absent is not compared, because older Packs may lack it; the
-presence rules above are unchanged. Where the receipt signs no value, only what
-the gateway writes in that case is accepted (an empty string for a name or id).
+The outer part of a Pack is not signed. Where a field listed here repeats a
+value the primary receipt signs, both copies compare the two, in value and JSON
+type, and refuse any difference:
+
+- `tenant_id`, `request_id`, `upstream_contacted`, `upstream_status`,
+  `settlement` and `provider_price_status`;
+- in `correlation`: `evidence_pack_id`, `receipt_id`, `receipt_hash`,
+  `tenant_id`, `request_id`, `route_or_tool`, `decision` and `decision_reason`;
+- in `request_context`: `tenant_id`, `request_id`, `method`, `path` and
+  `route_or_tool`;
+- in `budget_state`, also `credit_unit`, `spend_mode`, `cost_credits` and
+  `projected_cost_credits`.
+
+Apart from these and the mirrors above, no outer name is compared. A field that
+is absent is not compared either, because older Packs may lack it; the presence
+rules above are unchanged. Where the receipt signs no value, only what the
+gateway writes in that case is accepted (an empty string for a name or id).
 These checks do not extend the signature: every other outer field, such as
 `caveat` or `archived_at`, is still unsigned.
 
@@ -63,7 +70,9 @@ A Pack file, a record line or a key file that writes the same name twice in one
 JSON object is refused, at any depth and even when both values are equal. Upper
 and lower case count as the same name, as in the v2 readers. JSON readers differ
 on which of the two they keep, so such a file says two things. The exit code is
-2 for a Pack file or a key file and 1 for a record line.
+2 for a Pack file or a key file and 1 for a record line. A file whose last
+`schema_version` names a v2 format goes to the v2 reader, which refuses it with
+exit code 1.
 
 ### The Pack wrapper's mirrors for the new profiles
 
