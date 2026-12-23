@@ -1220,6 +1220,73 @@ def verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, requir
         }
 
 
+# The outer part of a Pack is not signed. These are its fields that repeat a
+# signed fact: where the copy is, where the signed value is (the first one that
+# is filled in counts), and what the gateway writes when nothing is signed there.
+# Both distributed copies carry this block; tools/test_checker_contradictions.py
+# holds them to the same text and the same cases.
+OUTER_COPIES = (
+    (("tenant_id",), (("metadata", "tenant_id"),), ""),
+    (("request_id",), (("metadata", "request_id"),), ""),
+    (("correlation", "evidence_pack_id"), (("evidence_pack_id",),), ""),
+    (("correlation", "receipt_id"), (("receipt_id",),), ""),
+    (("correlation", "receipt_hash"), (("receipt_hash",),), ""),
+    (("correlation", "tenant_id"), (("metadata", "tenant_id"),), ""),
+    (("correlation", "request_id"), (("metadata", "request_id"),), ""),
+    (("correlation", "route_or_tool"), (("route_or_tool",),), ""),
+    (("correlation", "decision"), (("decision",),), ""),
+    (("correlation", "decision_reason"), (("decision_reason",),), ""),
+    (("request_context", "tenant_id"), (("metadata", "tenant_id"),), ""),
+    (("request_context", "request_id"), (("metadata", "request_id"),), ""),
+    (("request_context", "method"), (("metadata", "method"),), ""),
+    (("request_context", "path"), (("metadata", "path"),), ""),
+    (("request_context", "route_or_tool"), (("route_or_tool",),), ""),
+    (("budget_state", "credit_unit"), (("budget", "credit_unit"), ("metadata", "credit_unit")), "1 credit = $0.000001"),
+    (("budget_state", "spend_mode"), (("budget", "spend_mode"),), None),
+    (("budget_state", "cost_credits"), (("budget", "cost_credits"),), 0),
+    (("budget_state", "projected_cost_credits"), (("projected_cost_credits",),), None),
+)
+
+
+def check_outer_copies(pack: dict[str, Any], primary: dict[str, Any], checks: dict[str, bool], reasons: list[str], reason_codes: list[str]) -> None:
+    """Refuse a Pack whose outer part contradicts the signed receipt.
+
+    A field that is absent is not compared: older Packs may lack it. Only a
+    mismatch is recorded, so the verdict on an honest Pack stays as it was.
+    """
+    def mismatch(path: tuple[str, ...], signed: str) -> None:
+        if path[0] == "budget_state":
+            checks["budget_state_matches_primary_receipt"] = False
+            code = "budget_state_mismatch"
+        else:
+            checks[f"pack_{'_'.join(path)}_matches_primary_receipt"] = False
+            code = "pack_primary_mismatch"
+        add_reason(reasons, reason_codes, code, f"pack.{'.'.join(path)} does not match primary embedded receipt.{signed}")
+
+    if not primary:
+        return  # Already refused: there is no signed receipt to compare with.
+    for path, sources, unsigned in OUTER_COPIES:
+        outer: Any = pack
+        for name in path:
+            if not isinstance(outer, dict) or name not in outer:
+                break
+            outer = outer[name]
+        else:
+            expected = unsigned
+            for source in sources:
+                signed: Any = primary
+                for name in source:
+                    signed = signed.get(name) if isinstance(signed, dict) else None
+                if signed is not None and signed != "":
+                    expected = signed
+                    break
+            if not strict_json_equal(outer, expected):
+                mismatch(path, ".".join(sources[0]))
+    for block in ("correlation", "request_context", "budget_state"):
+        if block in pack and not isinstance(pack[block], dict):
+            mismatch((block,), "*")
+
+
 def _verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, require_trusted_issuer: bool = False, allow_mock: bool = False, now: str | None = None, discover_jwks: bool = False, jwks_source: str | None = None) -> dict[str, Any]:
     reasons: list[str] = []
     reason_codes: list[str] = []
@@ -1535,6 +1602,8 @@ def _verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, requi
     if not checks["budget_state_matches_primary_receipt"]:
         add_reason(reasons, reason_codes, "budget_state_mismatch", "pack.budget_state does not match primary embedded receipt budget fields")
 
+    check_outer_copies(pack, primary, checks, reasons, reason_codes)
+
     checks["no_secret_leakage"] = not contains_secret_marker(pack)
     if not checks["no_secret_leakage"]:
         add_reason(reasons, reason_codes, "secret_leakage", "pack contains a bearer/capability secret marker or unredacted secret-like field")
@@ -1585,6 +1654,22 @@ def validate_explicit_jwks_url(url: str) -> None:
         raise VerificationError("JWKS URL must not target private, loopback, link-local, multicast, or reserved IP space")
 
 
+def refuse_repeated_names(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    """The v2 readers' rule (receipt_decision_v2.pairs): one name, one value.
+
+    Python keeps the last of two spellings and other readers keep the first, so
+    a file that repeats a name says two things. Upper and lower case count as
+    the same name. Kept here because this file is also distributed alone.
+    """
+    if len({name.casefold() for name, _ in items}) != len(items):
+        raise VerificationError("a name is written twice in one JSON object")
+    return dict(items)
+
+
+def loads_once(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=refuse_repeated_names)
+
+
 def load_jwks(source: str) -> dict[str, Any]:
     if source.startswith("https://"):
         validate_explicit_jwks_url(source)
@@ -1602,7 +1687,7 @@ def load_jwks(source: str) -> dict[str, Any]:
     else:
         text = Path(source).read_text(encoding="utf-8")
     try:
-        jwks = json.loads(text)
+        jwks = loads_once(text)
     except json.JSONDecodeError as exc:
         raise VerificationError(f"JWKS source is not JSON: {exc}") from exc
     if not isinstance(jwks, dict):
@@ -1643,6 +1728,8 @@ def load_source(source: str) -> tuple[dict[str, Any], dict[str, Any]]:
                 pack = decision_v2_module().strict_loads(text)
             except (ValueError, OverflowError, RecursionError):
                 pack = {"schema_version": "satgate.receipt.v2"}
+        else:
+            pack = loads_once(text)
     except json.JSONDecodeError as exc:
         raise VerificationError(f"source is not JSON: {exc}") from exc
     if not isinstance(pack, dict):
