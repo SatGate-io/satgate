@@ -108,6 +108,9 @@ func wantExport(t *testing.T, gw *Gateway, id string) []byte {
 	if name := got.Header().Get("Content-Disposition"); name != `attachment; filename="satgate-evidence-pack-`+id+`.json"` {
 		t.Fatalf("content disposition %q does not name pack %s", name, id)
 	}
+	if cache := got.Header().Get("Cache-Control"); cache != "no-store" {
+		t.Fatalf("a cache may keep an answer for an admin: %q", cache)
+	}
 	return got.Body.Bytes()
 }
 

@@ -145,8 +145,7 @@ startup does not start.
 
 ## Authentication
 
-- **Admin endpoints** (mint, ban, reset): Require `Authorization: Bearer <ADMIN_TOKEN>`
-- **Evidence Pack export**: Require tenant context (`X-Tenant-ID`) and a tenant API key or admin credential on protected deployments
+- **Admin endpoints** (mint, ban, reset, Evidence Pack export): Require `X-Admin-Token`
 - **Token endpoints** (validate, delegate, ping): Require a valid capability token (macaroon)
 - **Proxied routes**: Authentication depends on the route's policy (public, capability, or L402)
 

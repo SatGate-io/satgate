@@ -1704,6 +1704,7 @@ func (g *Gateway) handleExportEvidencePack(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store") // an answer for an admin only
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"satgate-evidence-pack-%s.json\"", id))
 	writeJSON(w, http.StatusOK, pack)
 }

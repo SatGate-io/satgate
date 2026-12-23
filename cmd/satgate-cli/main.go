@@ -103,7 +103,7 @@ Commands:
 
 Policy-to-Proof:
   satgate-cli mint --subject my-agent
-  satgate-cli proof export --tenant my-tenant > evidence.json
+  SATGATE_ADMIN_TOKEN=<admin token> satgate-cli proof export > evidence.json
 
 Get started:
   satgate-cli init
