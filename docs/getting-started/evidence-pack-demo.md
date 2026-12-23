@@ -41,10 +41,11 @@ A prospect should be able to answer these in under two minutes:
 Runtime exports use the governance API:
 
 ```bash
-satgate-cli proof export --tenant tenant_acme_finance > evidence-pack.json
+export SATGATE_ADMIN_TOKEN="<admin token>"
+satgate-cli proof export > evidence-pack.json
 ```
 
-The CLI sends `X-Tenant-ID` and `X-API-Key` to:
+The CLI sends `X-Admin-Token`, `X-Tenant-ID` and `X-API-Key` to:
 
 ```text
 GET /api/governance/evidence-pack
@@ -54,12 +55,11 @@ GET /api/governance/evidence-pack
 
 ```bash
 curl -s https://gateway.example.com/api/governance/evidence-pack \
-  -H "X-Tenant-ID: tenant_acme_finance" \
-  -H "X-API-Key: $SATGATE_API_KEY" \
+  -H "X-Admin-Token: $SATGATE_ADMIN_TOKEN" \
   -o evidence-pack.json
 ```
 
-The response follows `satgate.evidence_pack.v1` and includes the legacy `decisions` field only as a compatibility alias.
+The response is the signed pack of the newest live call through a promoted agent policy.
 
 ## Talk track
 

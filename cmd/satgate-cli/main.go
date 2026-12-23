@@ -671,8 +671,16 @@ func cmdEvidencePack() {
 	req, _ := http.NewRequest("GET", u.String(), nil)
 	req.Header.Set("X-API-Key", cfg.APIKey)
 	req.Header.Set("X-Tenant-ID", tenantID)
+	if token := os.Getenv("SATGATE_ADMIN_TOKEN"); token != "" {
+		req.Header.Set("X-Admin-Token", token)
+	}
 
-	resp, err := http.DefaultClient.Do(req)
+	// A redirect is not the export: follow none, so the headers above only
+	// reach the configured gateway.
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Printf("❌ %v\n", err)
 		os.Exit(1)

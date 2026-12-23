@@ -86,6 +86,11 @@ type agentLoop struct {
 	issuer     string
 	kid        string
 	packDir    string
+
+	// liveMu orders live packs: they are signed, stored and recorded as the
+	// newest one at a time. It is taken before mu.
+	liveMu     sync.Mutex
+	latestLive string // id of the newest live pack; guarded by mu
 }
 
 func (g *Gateway) restoreAgentRoutes() {
@@ -107,6 +112,7 @@ func (g *Gateway) loop() *agentLoop {
 			privateKey: priv,
 			kid:        agentKid(pub),
 			packDir:    dir,
+			latestLive: loadLatestLive(dir),
 		}
 		g.restoreAgentPolicies()
 	})
@@ -412,7 +418,15 @@ func (g *Gateway) installPromotedPolicy(policy *agentPolicy) error {
 }
 
 func (g *Gateway) getAgentPack(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/agent/pack/")
+	pack := g.agentPackByID(strings.TrimPrefix(r.URL.Path, "/api/agent/pack/"))
+	if pack == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, pack)
+}
+
+func (g *Gateway) agentPackByID(id string) map[string]any {
 	loop := g.loop()
 	loop.mu.Lock()
 	pack := loop.packs[id]
@@ -420,11 +434,16 @@ func (g *Gateway) getAgentPack(w http.ResponseWriter, r *http.Request) {
 	if pack == nil {
 		pack = g.loadAgentPack(id)
 	}
-	if pack == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
-		return
-	}
-	writeJSON(w, http.StatusOK, pack)
+	return pack
+}
+
+// latestLivePackID returns the id of the newest pack recordLivePack stored,
+// or "" when none is known.
+func (g *Gateway) latestLivePackID() string {
+	loop := g.loop()
+	loop.mu.Lock()
+	defer loop.mu.Unlock()
+	return loop.latestLive
 }
 
 func (g *Gateway) callUpstream(upstream, method, path, body string) (int, bool) {
@@ -570,6 +589,8 @@ func (g *Gateway) recordLivePack(route *config.Route, r *http.Request, code int,
 	if tool != "" {
 		routeOrTool = tool
 	}
+	loop.liveMu.Lock()
+	defer loop.liveMu.Unlock()
 	pack := g.evidencePack(policy, decision, reason, routeOrTool, contacted, status)
 	if fp, _ := r.Context().Value(identityFingerprintKey).(string); fp != "" {
 		pack["identity_fingerprint"] = fp
@@ -577,7 +598,9 @@ func (g *Gateway) recordLivePack(route *config.Route, r *http.Request, code int,
 	loop.mu.Lock()
 	id, _ := pack["evidence_pack_id"].(string)
 	loop.packs[id] = pack
+	loop.latestLive = id
 	loop.mu.Unlock()
+	saveLatestLive(loop.packDir, id)
 	_ = g.saveAgentPack(pack)
 	return id
 }
@@ -754,6 +777,37 @@ func (g *Gateway) loadAgentPack(id string) map[string]any {
 	g.agent.packs[id] = pack
 	g.agent.mu.Unlock()
 	return pack
+}
+
+// latestLivePath is the file next to the packs that holds the newest live
+// pack's id.
+func latestLivePath(dir string) string {
+	return filepath.Join(dir, "latest-live-pack")
+}
+
+// saveLatestLive records id before its pack is saved, so the record never
+// names an older pack than the newest saved one. If id cannot be written the
+// record is removed: after a restart no pack is better than an older one.
+func saveLatestLive(dir, id string) {
+	if dir == "" {
+		return
+	}
+	path := latestLivePath(dir)
+	if err := writeAtomic(path, []byte(id)); err != nil {
+		log.Error().Err(err).Msg("Newest live pack not recorded")
+		_ = os.Remove(path)
+	}
+}
+
+func loadLatestLive(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(latestLivePath(dir))
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 func safePackID(id string) bool {

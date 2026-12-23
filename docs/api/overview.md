@@ -36,7 +36,7 @@ Token lifecycle and observability endpoints.
 | `POST` | `/api/governance/ban` | Ban/revoke a token |
 | `GET` | `/api/governance/graph` | Token lineage graph (for dashboard visualization) |
 | `POST` | `/api/governance/reset` | Reset dashboard/governance data |
-| `GET` | `/api/governance/evidence-pack` | Export a canonical Policy-to-Proof Evidence Pack v1 |
+| `GET` | `/api/governance/evidence-pack` | Export the newest live Evidence Pack (admin only) |
 
 ## Revocation
 

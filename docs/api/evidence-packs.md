@@ -6,57 +6,65 @@ Evidence Packs are SatGate's Policy-to-Proof exports. They are designed for audi
 
 ```http
 GET /api/governance/evidence-pack
-X-Tenant-ID: tenant_acme_finance
-X-API-Key: <tenant api key>
+X-Admin-Token: <admin token>
 ```
 
 Response: `application/json`
 
 ```json
 {
+  "budget_state": {},
+  "capability_hash": "sha256:1ce9a3d3ca2cace157a308b582e9f555e96a4ba454baa2335b8d30a6e5e4394a",
+  "decision": "allowed",
+  "decision_reason": "policy_allowed",
+  "environment": "runtime",
+  "evidence_pack_id": "ep_8747e1e647f0c5dc",
+  "issuer": "https://issuer.example",
+  "provider_price_status": "UNKNOWN",
+  "receipt_hash": "sha256:hEETluv0EfLLAFKJB-UuqGLcCM5aQndWMSdzzfl3ipw",
+  "receipt_id": "rcpt_c96fbc856dc925b3",
+  "receipts": [
+    {
+      "canonicalization": "jcs-rfc8785",
+      "capability_hash": "sha256:1ce9a3d3ca2cace157a308b582e9f555e96a4ba454baa2335b8d30a6e5e4394a",
+      "decision": "allowed",
+      "decision_reason": "policy_allowed",
+      "evidence_pack_id": "ep_8747e1e647f0c5dc",
+      "hash_algorithm": "sha256",
+      "issued_at": "2026-12-23T03:41:48Z",
+      "issuer": "https://issuer.example",
+      "issuer_kid": "ed25519-6832ce1b660a37b3",
+      "metadata": {
+        "public_key_ed25519_b64": "9t_mhNRFVk_G2d67kI_IA8P6g7e8VEPV5fWSxzDiLRI"
+      },
+      "policy_version": "pol_b844c4c6aab45a3b",
+      "provider_price_status": "UNKNOWN",
+      "receipt_hash": "sha256:hEETluv0EfLLAFKJB-UuqGLcCM5aQndWMSdzzfl3ipw",
+      "receipt_id": "rcpt_c96fbc856dc925b3",
+      "route_or_tool": "/orders",
+      "schema_url": "https://satgate.io/.well-known/satgate-receipt.schema.json",
+      "schema_version": "satgate.receipt.v1",
+      "settlement": false,
+      "signature": "ed25519:3uswqvWZmfaYM1o2Xk279SiU7GDAFuAURXoxsyK1-PewtOizU8cV6sZLJgQaWGW2w-ybfWUS5US8lyn1g_TXBA",
+      "signature_algorithm": "ed25519",
+      "timestamp": "2026-12-23T03:41:48Z",
+      "upstream_contacted": true,
+      "upstream_status": 200
+    }
+  ],
+  "route_or_tool": "/orders",
   "schema_version": "satgate.evidence_pack.v1",
-  "evidence_pack_id": "ep_177...",
-  "tenant_id": "tenant_acme_finance",
-  "policy_snapshot": {},
-  "budget_snapshot": {},
-  "authority_chain": [],
-  "receipts": [],
-  "payment_context": {},
-  "receipt_chain": {},
-  "chain_root": "sha256:...",
-  "signature": "ed25519:..."
+  "settlement": false,
+  "upstream_contacted": true,
+  "upstream_status": 200
 }
 ```
 
-The runtime OSS export is a usage-derived snapshot. Enterprise exports should source receipts from the persistent audit log.
+This is the signed pack of the newest live call through a promoted agent policy, as `GET /api/agent/pack/<id>` returns it. With no such pack the answer is `404` with `{"error":"pack_not_found"}`.
 
 ## Authentication
 
-- `X-Tenant-ID` selects the tenant export boundary.
-- `X-API-Key` authenticates tenant API callers in Cloud/client flows.
-- Admin-only deployment paths may use the configured admin bearer token.
+- `X-Admin-Token` is required; without it the answer is `401`.
+- `X-Tenant-ID` does not change the answer.
 
 Do not expose raw macaroons, bearer tokens, prompts, customer payloads, or unredacted settlement secrets in exported packs.
-
-## Canonical schema
-
-The canonical schema is `satgate.evidence_pack.v1`.
-
-Public references:
-
-- Viewer: <https://satgate.io/evidence-pack-demo>
-- Schema: <https://satgate.io/evidence-packs/evidence-pack.schema.v1.json>
-- Sample fixture: <https://satgate.io/evidence-packs/sample-evidence-pack.v1.json>
-
-## Export semantics
-
-Each export declares:
-
-- export type: manual, scheduled, auditor request, or public demo
-- redaction profile
-- included receipt range
-- formats
-- completeness
-- export timestamp
-
-The export event is itself a receipt, so the act of producing proof is auditable.
