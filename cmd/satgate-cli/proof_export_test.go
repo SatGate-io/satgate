@@ -39,7 +39,8 @@ func runProofExport(t *testing.T, url string, env ...string) (string, int) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], "proof", "export")
-	cmd.Env = append([]string{"SATGATE_CLI_TEST_RUN=1", "HOME=" + home, "USERPROFILE=" + home}, env...)
+	// A run that measures coverage, as in CI, warns on stderr without GOCOVERDIR.
+	cmd.Env = append([]string{"SATGATE_CLI_TEST_RUN=1", "HOME=" + home, "USERPROFILE=" + home, "GOCOVERDIR=" + t.TempDir()}, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err = cmd.Run()
