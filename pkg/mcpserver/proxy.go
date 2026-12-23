@@ -1467,8 +1467,7 @@ func (p *Proxy) handleToolsCall(ctx context.Context, req *Request, tokenInfo *To
 					}
 					owned.release = release
 					if prep != nil {
-						work := prep.work
-						work.EnteredDispatch = true
+						work := enteredDispatchWork(prep.work)
 						owned.enter = func(c context.Context) error {
 							return p.every().saveEnteredDispatch(c, work)
 						}
