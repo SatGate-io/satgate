@@ -165,7 +165,7 @@ class Contradictions(unittest.TestCase):
             self.assertEqual(self.verify(module, pack), self.verify(BEFORE[surface], pack), surface)
 
     def test_every_copy_this_repositorys_gateway_writes_is_compared(self):
-        """Read from the writer, so a copy added there without a check fails here."""
+        """Read from the writer's two literals and what it adds to the receipt after them, so a copy added there without a check fails here."""
         signed, outer = loop_names()
         copies = (signed & outer) - {'schema_version'}
         self.assertLessEqual({'decision', 'issuer', 'upstream_contacted', 'settlement', 'receipt_hash'}, copies)
@@ -253,6 +253,21 @@ class Contradictions(unittest.TestCase):
                         result = self.verify(module, with_outer(pack, dotted, None))
                         self.assertFalse(result['valid'])
                         self.assertTrue(any(f'pack.{dotted} ' in reason for reason in result['reasons']), result['reasons'])
+
+    def test_the_contract_names_every_outer_field_that_is_compared(self):
+        """Each name the checker's own source mentions is written into the outer part with a lie."""
+        contract = set(re.findall(r'`(\w+)`', (ROOT / 'tools/VERIFIER-CONTRACT.md').read_text()))
+        for surface, module in CHECKERS.items():
+            names = set(re.findall(r'"([a-z][a-z0-9_]*)"', Path(module.__file__).read_text()))
+            compared = set()
+            for profile in (EVALUATED, NO_BALANCE, PROJECTED):
+                honest = honest_pack(self.f, profile)
+                for name in names:
+                    reasons = self.verify(module, with_outer(honest, name, 'another value'))['reasons']
+                    compared.update({name} if any(f'pack.{name} ' in reason for reason in reasons) else ())
+            with self.subTest(surface=surface):
+                self.assertGreater(len(compared), 25)
+                self.assertEqual(sorted(compared - contract), [])
 
     def lying_pack(self):
         pack = copy.deepcopy(self.pack)

@@ -31,7 +31,8 @@ mirrors, and supported budget-state views retain their profile-specific presence
 rules, but not Python's coercing equality.
 
 Optional top-level `rail`, `amount_sats`, `payment_hash`, `invoice_hash`,
-`macaroon_hash`, and `paid_rail_context` are supported display mirrors, not new
+`macaroon_hash`, `paid_rail_context`, `transaction`, `network`, `asset`,
+`payer`, `pay_to`, and `amount_atomic` are supported display mirrors, not new
 claims. When present they must have an exactly matching signed counterpart.
 The same binding applies to optional `issued_at`, `evidence_url`, `timestamp`,
 `policy_version`, `jwks_url`, `schema_url`, and `verify_url`. Demo retains its
