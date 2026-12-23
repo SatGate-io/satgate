@@ -1,4 +1,5 @@
 """Exercise the versioned v2 download outside the repository."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,8 @@ FILES = {
     'requirements-verify-evidence-pack.txt', 'VERIFIER-CONTRACT.md', 'RECEIPT-V2-CONTRACT.md',
     'SHA256SUMS',
 }
+# tools/ has gained checks since this release; the release stays as it was.
+CHANGED_SINCE = {'verify_evidence_pack.py'}
 
 # Run the same script and arguments as python3, recording a network attempt even
 # if verification code were to catch the audit-hook exception.
@@ -78,11 +81,17 @@ class CheckerBundleV2(unittest.TestCase):
         return self.invoke([self.python, script, self.artifact, '--jwks-file', self.pins,
                             '--require-trusted-issuer', '--now', self.now])
 
-    def test_download_matches_tools_sources(self):
+    def test_download_matches_its_hashes_and_unchanged_tools_sources(self):
         download = (BUNDLES / 'receipt-bundle-v2')
         self.assertTrue(download.is_dir(), download.name)
         self.assertEqual({p.name for p in download.iterdir()}, FILES)
-        for name in FILES - {'SHA256SUMS'}:
+        # test_reader_compatibility.py pins this list by its own digest.
+        entries = dict(line.split('  ', 1)[::-1]
+                       for line in (download / 'SHA256SUMS').read_text().splitlines())
+        self.assertEqual(set(entries), FILES - {'SHA256SUMS'})
+        for name, digest in entries.items():
+            self.assertEqual(hashlib.sha256((download / name).read_bytes()).hexdigest(), digest, name)
+        for name in FILES - {'SHA256SUMS'} - CHANGED_SINCE:
             self.assertEqual((download / name).read_bytes(), (TOOLS / name).read_bytes(), name)
 
     def test_isolated_pack_and_cli_wrapper(self):
