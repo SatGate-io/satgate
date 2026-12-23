@@ -626,8 +626,10 @@ func TestAgentLoopExplicitPriceDoesNotUseTheMockRail(t *testing.T) {
 	if !strings.Contains(sim.Body.String(), "payment_rail_unavailable") || promoted.Code != http.StatusConflict || hits != 0 {
 		t.Fatalf("mock rail was treated as payment: sim %s promote %d %s", sim.Body.String(), promoted.Code, promoted.Body.String())
 	}
-	if strings.Contains(sim.Body.String(), "amount_sats") || strings.Contains(promoted.Body.String(), "invoice") || strings.Contains(promoted.Body.String(), "100") {
-		t.Fatalf("explicit price invented an invoice: %s %s", sim.Body.String(), promoted.Body.String())
+	// The reply names random ids, which can hold the digits 100. Only a field or a number counts.
+	refusal := promoted.Body.String()
+	if strings.Contains(sim.Body.String(), "amount_sats") || strings.Contains(refusal, "invoice") || strings.Contains(refusal, "amount") || strings.Contains(refusal, ":100") {
+		t.Fatalf("explicit price invented an invoice: %s %s", sim.Body.String(), refusal)
 	}
 }
 
