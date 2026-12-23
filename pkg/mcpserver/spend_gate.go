@@ -487,11 +487,10 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			sym = canon
 		}
 		var units int64
-		var marketBuy bool
-		var marketCost argrules.OrderCost
-		var marketWhy argrules.OrderCostWhy
+		var dollarBuy bool
+		var buyCost argrules.OrderCost
 		if l.Value == "" && l.Field == "dollar_amount" {
-			marketCost, marketWhy, marketBuy = call.MarketBuyCost()
+			buyCost, dollarBuy = call.DollarBuyCost()
 		}
 		if l.Value != "" {
 			v := valueOf(l)
@@ -508,14 +507,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 				continue
 			}
 			units = v.cost.Units
-		} else if marketBuy {
-			if !marketWhy.Valued() {
-				if report != nil {
-					continue
-				}
-				return deny(valueRefusal(call.Tool, marketWhy), g.remainingAt(ctx, l, key)), nil
-			}
-			units = marketCost.Units
+		} else if dollarBuy {
+			units = buyCost.Units
 		} else {
 			amount, why := argrules.ReadNumericField(call.Params, call.Tool, l.Field)
 			if why != argrules.NumericFieldOK {
@@ -546,7 +539,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			}
 			r := spendRefusalFor(l, sym, overMessage(call.Tool, l, sym, sharedLeft), sharedLeft)
 			r.SpendLimitID = l.ID
-			if closeApplies || marketBuy || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
+			if closeApplies || dollarBuy || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
 				r.Data["cost"] = formatUnits(units)
 				r.Data["remaining"] = formatUnits(left)
 			}

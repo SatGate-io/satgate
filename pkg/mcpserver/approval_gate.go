@@ -158,7 +158,7 @@ func (g *ApprovalGate) Admit(ctx context.Context, call GateCall) (*GateAdmission
 		if basis {
 			v = valueOf(rules[i])
 		} else if rules[i].Field == "dollar_amount" {
-			v.cost, v.why, basis = call.MarketBuyCost()
+			v.cost, basis = call.DollarBuyCost()
 		}
 		if basis {
 			cost, costWhy := v.cost, v.why

@@ -39,7 +39,9 @@ func (p *Proxy) SetRoutedOrderCostPolicy(selector RoutedOrderCostPolicySelector)
 	p.orderCostPolicy = selector
 }
 
-// MarketBuyCost returns the route's selected order cost, if applicable.
+// MarketBuyCost applies only to a buy of type market on a verified route. It
+// says which orders a host may settle against a signed fill, not what the plain
+// controls count: that is DollarBuyCost.
 func (c GateCall) MarketBuyCost() (argrules.OrderCost, argrules.OrderCostWhy, bool) {
 	if c.Origin.Listed && c.Origin.Err == nil {
 		return c.OrderCostPolicy.MarketBuyCostOfCall(c.Params, c.Tool, c.Origin.Original)
@@ -47,9 +49,21 @@ func (c GateCall) MarketBuyCost() (argrules.OrderCost, argrules.OrderCostWhy, bo
 	return argrules.OrderCost{}, argrules.OrderCostValued, false
 }
 
+// DollarBuyCost is what a crypto buy by dollars counts against a plain
+// dollar_amount limit or approval rule on a verified route, whatever its type.
+func (c GateCall) DollarBuyCost() (argrules.OrderCost, bool) {
+	if c.Origin.Listed && c.Origin.Err == nil {
+		return c.OrderCostPolicy.DollarBuyCostOfCall(c.Params, c.Tool, c.Origin.Original)
+	}
+	return argrules.OrderCost{}, false
+}
+
 func (c GateCall) orderCost(fallback string) (argrules.OrderCost, argrules.OrderCostWhy) {
 	if cost, why, applies := c.MarketBuyCost(); applies {
 		return cost, why
+	}
+	if c.Origin.Listed && c.Origin.Err == nil {
+		return argrules.OrderMaxCostWithPolicyOfCall(c.Params, c.Tool, fallback, c.OrderCostPolicy)
 	}
 	return argrules.OrderMaxCostOfCall(c.Params, c.Tool, fallback)
 }
