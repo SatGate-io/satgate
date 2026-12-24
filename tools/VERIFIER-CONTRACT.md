@@ -66,10 +66,9 @@ writes in that case: `0` for `cost_credits`, `1 credit = $0.000001` for
 `credit_unit`, no field at all for `upstream_contacted`, `upstream_status`,
 `settlement`, `provider_price_status`, `spend_mode` and
 `projected_cost_credits`, and an empty string for every other listed field.
-`tools` accepts all of these. `demo` keeps two older, stricter rules: with no
-unit signed it accepts only a Pack without `credit_unit`, and in the sandbox
-profile it refuses an empty `method` or `path`. `null` is refused in every
-listed field by both copies, because the gateway never writes it there.
+A copy can accept less, because each profile's own rules still apply, and
+`demo` keeps some older, stricter ones. `null` is refused in every listed field
+by both copies, because the gateway never writes it there.
 These checks do not extend the signature: every other outer field, such as
 `caveat` or `archived_at`, is still unsigned.
 
