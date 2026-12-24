@@ -68,6 +68,35 @@ jobs:
       - name: Build
         run: go build -v ./...
 
+  pq-receipt-check:
+    name: Receipt signature checker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/pq-receipt-check
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: tools/pq-receipt-check/go.mod
+          cache-dependency-path: tools/pq-receipt-check/go.sum
+
+      - name: Build
+        run: go build -o /dev/null .
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race ./...
+
+      - name: Security - govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
   nodejs-sdk:
     name: Node.js SDK
     runs-on: ubuntu-latest
