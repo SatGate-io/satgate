@@ -108,7 +108,11 @@ func messageOf(t testing.TB, r object) []byte {
 			unsigned[name] = value
 		}
 	}
-	message, err := canonical(unsigned)
+	raw, err := json.Marshal(unsigned)
+	must(t, err)
+	decoded, err := decodeObject(raw, maxPack)
+	must(t, err)
+	message, err := canonical(decoded)
 	must(t, err)
 	return message
 }

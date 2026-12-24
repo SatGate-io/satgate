@@ -3,10 +3,13 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	jcs "github.com/cyberphone/json-canonicalization/go/src/webpki.org/jsoncanonicalizer"
@@ -101,7 +104,7 @@ func readMembers(d *json.Decoder, depth int) (any, error) {
 		if err != nil || !ok {
 			return nil, errJSON
 		}
-		// As in the pack checker, upper and lower case are one name.
+		// Upper and lower case of a letter are one name.
 		if key := strings.Map(foldRune, name); seen[key] {
 			return nil, errRepeated
 		} else {
@@ -158,14 +161,89 @@ func validSurrogates(raw []byte) bool {
 	return true
 }
 
-// canonical gives the RFC 8785 bytes of a decoded object.
+// canonical gives the RFC 8785 bytes of a decoded object. The library's own
+// Transform is not used: it looks through the members one by one for every new
+// member, so a file with very many of them kept it busy for minutes.
 func canonical(o object) ([]byte, error) {
-	raw, err := json.Marshal(o)
-	if err == nil {
-		raw, err = jcs.Transform(raw)
-	}
-	if err != nil {
+	var out bytes.Buffer
+	if err := writeValue(&out, o); err != nil {
 		return nil, errJSON
 	}
-	return raw, nil
+	return out.Bytes(), nil
+}
+
+func writeValue(out *bytes.Buffer, v any) error {
+	switch t := v.(type) {
+	case nil:
+		out.WriteString("null")
+	case bool:
+		out.WriteString(strconv.FormatBool(t))
+	case string:
+		writeString(out, t)
+	case json.Number:
+		f, err := t.Float64()
+		if err != nil {
+			return err
+		}
+		text, err := jcs.NumberToJSON(f)
+		if err != nil {
+			return err
+		}
+		out.WriteString(text)
+	case []any:
+		out.WriteByte('[')
+		for i, entry := range t {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			if err := writeValue(out, entry); err != nil {
+				return err
+			}
+		}
+		out.WriteByte(']')
+	case object:
+		type member struct {
+			name  string
+			units []uint16
+		}
+		members := make([]member, 0, len(t))
+		for name := range t {
+			members = append(members, member{name, utf16.Encode([]rune(name))})
+		}
+		// RFC 8785 sorts names by their UTF-16 code units.
+		slices.SortFunc(members, func(a, b member) int { return slices.Compare(a.units, b.units) })
+		out.WriteByte('{')
+		for i, m := range members {
+			if i > 0 {
+				out.WriteByte(',')
+			}
+			writeString(out, m.name)
+			out.WriteByte(':')
+			if err := writeValue(out, t[m.name]); err != nil {
+				return err
+			}
+		}
+		out.WriteByte('}')
+	default:
+		return errJSON
+	}
+	return nil
+}
+
+// writeString escapes only what RFC 8785 escapes.
+func writeString(out *bytes.Buffer, s string) {
+	const short = "\b\t\n\f\r\"\\"
+	out.WriteByte('"')
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if at := strings.IndexByte(short, c); at >= 0 {
+			out.WriteByte('\\')
+			out.WriteByte(`btnfr"\`[at])
+		} else if c < 0x20 {
+			fmt.Fprintf(out, `\u%04x`, c)
+		} else {
+			out.WriteByte(c)
+		}
+	}
+	out.WriteByte('"')
 }
