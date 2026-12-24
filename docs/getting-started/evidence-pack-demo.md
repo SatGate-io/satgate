@@ -51,6 +51,10 @@ The CLI sends `X-Admin-Token`, `X-Tenant-ID` and `X-API-Key` to:
 GET /api/governance/evidence-pack
 ```
 
+`proof export` no longer follows redirects, so that these headers only reach the
+gateway you configured. Set the CLI's Cloud URL to the address that answers the
+export itself.
+
 ## API export
 
 ```bash
