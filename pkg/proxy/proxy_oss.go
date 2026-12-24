@@ -313,7 +313,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Governance endpoint: Export Evidence Pack (Policy-to-ProofAlignment)
+	// Governance endpoint: Export the newest live Evidence Pack
 	if r.URL.Path == "/api/governance/evidence-pack" && r.Method == "GET" {
 		g.handleExportEvidencePack(w, r)
 		return
@@ -1691,25 +1691,20 @@ func (g *Gateway) handleGovernanceReset(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusOK)
 }
 
-// handleExportEvidencePack handles GET /api/governance/evidence-pack - Exports signed policy proof.
+// handleExportEvidencePack handles GET /api/governance/evidence-pack. It
+// returns the newest live agent pack as GET /api/agent/pack/<id> returns it.
 func (g *Gateway) handleExportEvidencePack(w http.ResponseWriter, r *http.Request) {
-	if g.governance == nil {
-		http.Error(w, "Governance service not enabled", http.StatusServiceUnavailable)
+	if !g.validAdminToken(r.Header.Get("X-Admin-Token")) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Invalid or missing X-Admin-Token"})
 		return
 	}
-
-	tenantID := r.Header.Get("X-Tenant-ID")
-	if tenantID == "" {
-		tenantID = g.config.Server.DefaultTenantId
-	}
-
-	pack, err := g.governance.ExportEvidencePack(r.Context(), tenantID)
-	if err != nil {
-		http.Error(w, "Failed to export Evidence Pack", http.StatusInternalServerError)
+	pack := g.latestLivePack()
+	id, _ := pack["evidence_pack_id"].(string)
+	if id == "" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "pack_not_found"})
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"satgate-evidence-pack-%s.json\"", tenantID))
-	json.NewEncoder(w).Encode(pack)
+	w.Header().Set("Cache-Control", "no-store") // an answer for an admin only
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"satgate-evidence-pack-%s.json\"", id))
+	writeJSON(w, http.StatusOK, pack)
 }

@@ -20,7 +20,7 @@ FILES = {
     'SHA256SUMS',
 }
 # tools/ has gained checks since this release; the release stays as it was.
-CHANGED_SINCE = {'verify_evidence_pack.py'}
+CHANGED_SINCE = {'verify_evidence_pack.py', 'verify_receipt_record.py', 'VERIFIER-CONTRACT.md'}
 
 # Run the same script and arguments as python3, recording a network attempt even
 # if verification code were to catch the audit-hook exception.

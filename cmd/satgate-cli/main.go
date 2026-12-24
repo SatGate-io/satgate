@@ -103,7 +103,7 @@ Commands:
 
 Policy-to-Proof:
   satgate-cli mint --subject my-agent
-  satgate-cli proof export --tenant my-tenant > evidence.json
+  SATGATE_ADMIN_TOKEN=<admin token> satgate-cli proof export > evidence.json
 
 Get started:
   satgate-cli init
@@ -652,7 +652,7 @@ func readLine(reader *bufio.Reader) string {
 func cmdEvidencePack() {
 	cfg := mustLoadConfig()
 	if len(os.Args) < 3 || os.Args[2] != "export" {
-		fmt.Println("Usage: satgate-cli proof export [--tenant <id>]")
+		fmt.Println("Usage: SATGATE_ADMIN_TOKEN=<admin token> satgate-cli proof export > evidence.json")
 		os.Exit(1)
 	}
 
@@ -671,8 +671,16 @@ func cmdEvidencePack() {
 	req, _ := http.NewRequest("GET", u.String(), nil)
 	req.Header.Set("X-API-Key", cfg.APIKey)
 	req.Header.Set("X-Tenant-ID", tenantID)
+	if token := os.Getenv("SATGATE_ADMIN_TOKEN"); token != "" {
+		req.Header.Set("X-Admin-Token", token)
+	}
 
-	resp, err := http.DefaultClient.Do(req)
+	// A redirect is not the export: follow none, so the headers above only
+	// reach the configured gateway.
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
 		fmt.Printf("❌ %v\n", err)
 		os.Exit(1)

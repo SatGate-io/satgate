@@ -84,11 +84,18 @@
       "sha256": "7d1645155d88d7328164814a2f56ae3bbb4d25a1f545cee331805e80306674cf"
     },
     {
+      "public_path": "demo/verify_agent_receipt.py",
+      "source_path": null,
+      "source_blob": null,
+      "mode": "new",
+      "sha256": "4f99b731acad3939227be1fa5da7ae7e1a0007610d377b29275a65a00232bbe2"
+    },
+    {
       "public_path": "demo/verify_evidence_pack.py",
       "source_path": "demo/verify_evidence_pack.py",
       "source_blob": "76fe89a681d7f15f06a8d941ebef33daabbb7ade",
       "mode": "adapted",
-      "sha256": "154f195f4f14c19dc583233adf5374509cd6650e8835be69801a15a51998837b"
+      "sha256": "dc1a604f1e021bcec58886cbea6b87c655a5e08beecc920c39b254c6ea4b4692"
     },
     {
       "public_path": "demo/receipt_decision_v2.py",

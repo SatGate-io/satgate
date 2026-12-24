@@ -47,7 +47,7 @@ python tools/verify_evidence_pack.py pack.json \
               <li>• The receipt format version, and whether it&apos;s marked as real or a test.</li>
               <li>• It rebuilds the signed content in a standard form (RFC 8785), leaving out <code>receipt_hash</code> and <code>signature</code>.</li>
               <li>• The SHA-256 <code>receipt_hash</code> and the Ed25519 signature.</li>
-              <li>• The signature against SatGate&apos;s public keys at <code>/.well-known/jwks.json</code>. A key stored in the pack is only a fallback and doesn&apos;t prove who signed.</li>
+              <li>• The signature against SatGate&apos;s public keys. The receipt names their address in <code>jwks_url</code>: <code>mcp.satgate.io</code> for agent calls (<code>satgate-mcp-saas.fly.dev</code> in receipts up to December 12, 2026), <code>api.satgate.io</code> for your own approvals and HTTP routes. A key stored in the pack is only a fallback and doesn&apos;t prove who signed.</li>
               <li>• The copies of the result and budget at the top of the pack match the signed receipt.</li>
               <li>• The optional <code>evidence_pack_hash</code>, and that tokens and secrets are blanked out.</li>
             </ul>
