@@ -34,7 +34,11 @@ It needs no SatGate login. It checks:
      A window whose closer is not due yet, or that runs past the end of the
      range, is reported as pending or as a boundary window and does not;
   9. counts by decision reason match the manifest;
- 10. the terminal schema's fixed field set, and explicit truncation status.
+ 10. the terminal schema's fixed field set, and explicit truncation status;
+ 11. no name is written twice in one JSON object, on any line.
+
+A record made before the end of its range gets the warning
+range_not_over_when_made: calls made after generated_at are not in it.
 
 A signed satgate.receipt_record_truncated.v1 terminal authenticates only the
 prefix before it: its counts, hashes and receipts are checked, but no complete
@@ -62,6 +66,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from collections import Counter
 from datetime import datetime, timedelta
@@ -182,6 +187,17 @@ def parse_time(value: Any) -> datetime | None:
     return vep.parse_rfc3339(value, [], [], "time")
 
 
+def warn_if_range_not_over(p: Problems, end: str, generated_at: str) -> None:
+    """Both are valid times. parse_time keeps six digits of a second; this
+    compares every digit written."""
+    def instant(value: str) -> tuple[Any, str]:
+        fraction = re.search(r"\.([0-9]+)", value)
+        return parse_time(value).replace(microsecond=0), (fraction.group(1).rstrip("0") if fraction else "")
+
+    if instant(end) > instant(generated_at):
+        p.warn("range_not_over_when_made", "the record was made before the end of its range; calls made after generated_at are not in it")
+
+
 def is_count(value: Any) -> bool:
     return type(value) is int and value >= 0
 
@@ -246,9 +262,11 @@ def verify_record(
     for number, raw in enumerate(text.splitlines(), start=1):
         if raw.strip():
             try:
-                lines.append((number, json.loads(raw)))
+                lines.append((number, vep.loads_once(raw)))
             except json.JSONDecodeError:
                 return unreadable(f"line {number} is not JSON")
+            except vep.VerificationError:
+                return unreadable(f"line {number} writes the same name twice")
     if not lines or not all(isinstance(obj, dict) for _, obj in lines):
         return unreadable("the record is empty or a line is not an object")
 
@@ -320,6 +338,8 @@ def verify_record(
     generated_at = parse_time(manifest.get("generated_at"))
     if start is None or end is None or generated_at is None or not start < end:
         p.problem("manifest_fields", "manifest_range_invalid", "manifest.from, manifest.to and manifest.generated_at must be times, with from before to")
+    else:
+        warn_if_range_not_over(p, manifest["to"], manifest["generated_at"])
     issuer = manifest.get("issuer")
 
     # Count, hashes: nothing dropped between the first and the last.
