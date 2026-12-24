@@ -19,6 +19,17 @@ import (
 // horizon is a final no-op, as it always was.
 const PendingHorizon = 48 * time.Hour
 
+// The two payload versions. Ordinary work is version 1. A row stored at the
+// one-way write boundary (EnteredDispatch) is version 2 for its whole life. It
+// may still be withdrawn, and a server from before entered dispatch does not
+// know that: it would publish the billed allow, fail before the debit and leave
+// the row withdrawable. Every such server refuses any version but 1 before it
+// publishes, debits or ages out, and leaves the row open with its hold.
+const (
+	pendingWorkVersion    = 1
+	pendingEnteredVersion = 2
+)
+
 // PendingWork is a versioned, self-contained recovery instruction. Receipt is an
 // already signed envelope, NOT instructions to sign again. BudgetData captures
 // immutable billing facts. Never persist closures, request bodies or credentials.
@@ -28,8 +39,25 @@ type PendingWork struct {
 	Window     *MCPWindowedCall `json:",omitempty"`
 	Receipt    json.RawMessage  `json:",omitempty"`
 	BudgetData json.RawMessage  `json:",omitempty"`
+	// EnteredDispatch was durably queued at the one-way write boundary.
+	// Its charge must not age out, regardless of the current signing switches.
+	EnteredDispatch bool `json:",omitempty"`
 	// Recovery is transient: credential delivery is unconfirmed after a crash.
 	Recovery bool `json:"-"`
+}
+
+// SupportedVersion reports whether this server may store and settle w: version
+// 1, or version 2 for entered dispatch only. Entered rows stored as version 1
+// by an earlier release still settle. A store's Save uses the same rule.
+func (w PendingWork) SupportedVersion() bool {
+	return w.Version == pendingWorkVersion || (w.Version == pendingEnteredVersion && w.EnteredDispatch)
+}
+
+// enteredDispatchWork is w as it is stored at the write boundary. The version
+// is set here, before Save, so that ResolveSave compares the same payload.
+func enteredDispatchWork(w PendingWork) PendingWork {
+	w.Version, w.EnteredDispatch = pendingEnteredVersion, true
+	return w
 }
 
 type PendingDisposition string
@@ -95,6 +123,16 @@ type PendingStore interface {
 	List(context.Context) ([]PendingWork, error)
 }
 
+// PendingEntryWithdrawer is the journal extension for PreparedEntryRouter.
+// WithdrawEntry serializes with Save and Process by the original work ID.
+// True confirms a committed cancellation fence and removal of any unclaimed
+// open row. Once Process has claimed work (even if its callback later fails),
+// it owns settlement and withdrawal must not return true. An error authorizes
+// no release, including when the cancellation transaction's reply was lost.
+type PendingEntryWithdrawer interface {
+	WithdrawEntry(context.Context, string) (bool, error)
+}
+
 // PendingEvidenceRecorder separates pure signing from publication. Prepare has
 // NO external effect. Publish archives the exact stored bytes idempotently;
 // recovery never calls Prepare. No credential or request body belongs here.
@@ -156,7 +194,7 @@ func (ea *everyAction) preparePending(ctx context.Context, r PendingRecord) (con
 	if err != nil {
 		return ctx, nil, &pendingBudgetError{err}
 	}
-	prep := &pendingPreparation{work: PendingWork{Version: 1, Record: r, BudgetData: data}}
+	prep := &pendingPreparation{work: PendingWork{Version: pendingWorkVersion, Record: r, BudgetData: data}}
 	return context.WithValue(ctx, pendingPreparationKey{}, prep), prep, nil
 }
 
@@ -206,6 +244,40 @@ func (ea *everyAction) saveDurable(ctx context.Context, w PendingWork) error {
 	}
 	return nil
 }
+
+// Owned entry gets a fresh bound for resolving an ambiguous Save. Other
+// durable paths retain their shared deadline and existing outcome semantics.
+func (ea *everyAction) saveEnteredDispatch(ctx context.Context, w PendingWork) error {
+	err := ea.durable.Save(ctx, w)
+	if err == nil {
+		return nil
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), ea.cfg().CommitTimeout)
+	defer cancel()
+	stored, resolveErr := ea.durable.ResolveSave(c, w)
+	if resolveErr != nil {
+		if PendingSaveResult(err) == PendingNotStored {
+			return err // Save itself proved it did not write and cannot commit later.
+		}
+		return ErrPendingOutcomeUnknown
+	}
+	if !stored {
+		return ErrPendingNotStored
+	}
+	return nil
+}
+
+func (ea *everyAction) withdrawEnteredDispatch(ctx context.Context, id string) bool {
+	store, ok := ea.durable.(PendingEntryWithdrawer)
+	if !ok {
+		return false
+	}
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), ea.cfg().CommitTimeout)
+	defer cancel()
+	withdrawn, err := store.WithdrawEntry(c, id)
+	return err == nil && withdrawn
+}
+
 func pendingFailureResponse(id json.RawMessage, tool string, err error) *Response {
 	if errors.Is(err, ErrPendingOutcomeUnknown) {
 		return NewErrorResponseWithData(id, CodeInternalError, "Action outcome unknown: the action may or may not complete; check before retrying", map[string]interface{}{"error": "outcome_unknown", "tool": tool})
@@ -213,10 +285,10 @@ func pendingFailureResponse(id json.RawMessage, tool string, err error) *Respons
 	return proofUnavailableResponse(id, tool)
 }
 func (ea *everyAction) resolveDurable(ctx context.Context, w PendingWork) (PendingDisposition, error) {
-	if w.Version != 1 {
+	if !w.SupportedVersion() {
 		return "", errors.New("unsupported pending version")
 	}
-	if time.Since(w.Record.Minute) > PendingHorizon && !ea.closesGaps() {
+	if time.Since(w.Record.Minute) > PendingHorizon && !w.EnteredDispatch && !ea.closesGaps() {
 		log.Warn().Str("kind", w.Record.Kind).Msg("durable pending entry passed the 48-hour horizon; final uncounted no-op")
 		return PendingAgedOut, nil
 	}
@@ -244,6 +316,14 @@ func (ea *everyAction) resolveDurable(ctx context.Context, w PendingWork) (Pendi
 		rec, ok := ea.recorder().(PendingEvidenceRecorder)
 		if !ok || ea.pendingBudget == nil || len(w.Receipt) == 0 {
 			return "", errors.New("pending settlement dependencies unavailable")
+		}
+		if w.EnteredDispatch {
+			// Confirm the debit before exposing the billed allow. A failed
+			// publication leaves the claimed row open for idempotent replay.
+			if err := ea.pendingBudget.SettlePendingBudget(ctx, w); err != nil {
+				return "", err
+			}
+			return PendingCompleted, rec.PublishPendingDecision(ctx, w.Receipt)
 		}
 		if err := rec.PublishPendingDecision(ctx, w.Receipt); err != nil {
 			return "", err
@@ -284,7 +364,7 @@ func (ea *everyAction) durableGap(ctx context.Context, slot *pendingSlot, call M
 // durableGapWork is durableGap that also returns the work it tried to store.
 func (ea *everyAction) durableGapWork(ctx context.Context, slot *pendingSlot, call MCPWindowedCall) (PendingWork, error) {
 	r := PendingRecord{ID: call.ReportID, Kind: PendingGap, TenantID: call.Decision.TenantID, TokenID: call.Decision.TokenID, BudgetID: call.Decision.BudgetID, Method: call.Decision.MCPMethod, Tool: receiptTool(call.Decision.ToolName), Minute: call.WindowStart, Since: time.Now().UTC()}
-	w := PendingWork{Version: 1}
+	w := PendingWork{Version: pendingWorkVersion}
 	if prep, _ := ctx.Value(pendingPreparationKey{}).(*pendingPreparation); prep != nil {
 		// Durable Observe also holds money until its gap is stored. Otherwise a
 		// refused gap could leave an already-funded child whose key never left.

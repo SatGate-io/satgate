@@ -923,6 +923,10 @@ const reversalAttempts = 3
 func retryUndo(ctx context.Context, bound time.Duration, undo func(context.Context) error) error {
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	defer cancel()
+	return retryOnBoundedContext(rctx, undo)
+}
+
+func retryOnBoundedContext(rctx context.Context, undo func(context.Context) error) error {
 	var err error
 	for attempt := 0; attempt < reversalAttempts; attempt++ {
 		if err = undo(rctx); err == nil {

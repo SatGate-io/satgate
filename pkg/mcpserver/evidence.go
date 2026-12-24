@@ -60,12 +60,13 @@ type MCPDecision struct {
 	// owner's maximum, the window total after an allowed call, and the
 	// approval the call concerns. Recorders sign them into the receipt. They
 	// are text the gate chose; none is an argument value the agent sent.
-	ControlWindow      string `json:"control_window,omitempty"`
-	ControlLimit       string `json:"control_limit,omitempty"`
-	ControlSpendUnit   string `json:"spend_unit,omitempty"`
-	ControlSpendCounts string `json:"spend_counts,omitempty"`
-	ControlWindowTotal string `json:"control_window_total,omitempty"`
-	ApprovalID         string `json:"approval_id,omitempty"`
+	ControlWindow                 string `json:"control_window,omitempty"`
+	ControlLimit                  string `json:"control_limit,omitempty"`
+	ControlSpendUnit              string `json:"spend_unit,omitempty"`
+	ControlSpendCounts            string `json:"spend_counts,omitempty"`
+	ControlWindowTotal            string `json:"control_window_total,omitempty"`
+	ApprovalID                    string `json:"approval_id,omitempty"`
+	ClosingSellDollarBudgetExempt bool   `json:"closing_sell_dollar_budget_exempt,omitempty"`
 
 	// ControlShared and ControlSymbol are set only when a limit with a shared
 	// budget or a symbol cap counted or refused the call: that the total is
