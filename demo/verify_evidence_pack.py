@@ -1665,7 +1665,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--parent-file", help="v2_parent_file")
     parser.add_argument("--result-opening-file", help="v2_result_opening_file")
     parser.add_argument("--private-bundle", action="store_true", help="v2_private_bundle")
+    parser.add_argument("--agent-receipt", action="store_true", help="verify a local Cloud MCP receipt result; requires --jwks-file")
+    parser.add_argument("--require-order", action="store_true", help="with --agent-receipt, require both private order artifacts")
     args = parser.parse_args(argv)
+    if args.require_order and not args.agent_receipt:
+        parser.error("--require-order requires --agent-receipt")
+    if args.agent_receipt and Ed25519PublicKey is not None:
+        from verify_agent_receipt import cli_result
+
+        if args.jwks_url or args.discover_jwks or args.allow_embedded_key or args.private_bundle or args.opening_file or args.parent_file or args.result_opening_file:
+            parser.error("--agent-receipt takes only local input and --jwks-file")
+        result = cli_result(args.source, args.jwks_file, now=args.now, allow_mock=args.allow_mock,
+                            require_order=args.require_order, verify_pack=verify_pack)
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0 if result["valid"] else 1
     if args.private_bundle and Ed25519PublicKey is not None:
         result = bundle_cli(None, args)
         print(json.dumps(result, indent=2, sort_keys=True))
