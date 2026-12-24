@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -626,7 +627,11 @@ func TestAgentLoopExplicitPriceDoesNotUseTheMockRail(t *testing.T) {
 	if !strings.Contains(sim.Body.String(), "payment_rail_unavailable") || promoted.Code != http.StatusConflict || hits != 0 {
 		t.Fatalf("mock rail was treated as payment: sim %s promote %d %s", sim.Body.String(), promoted.Code, promoted.Body.String())
 	}
-	if strings.Contains(sim.Body.String(), "amount_sats") || strings.Contains(promoted.Body.String(), "invoice") || strings.Contains(promoted.Body.String(), "100") {
+	var pack, refusal map[string]any
+	decode(t, sim, &pack)
+	decode(t, promoted, &refusal)
+	want := map[string]any{"error": "payment_rail_unavailable", "promoted": false, "policy_id": policy.ID, "pack_id": pack["evidence_pack_id"], "settlement": false}
+	if strings.Contains(sim.Body.String(), "amount_sats") || !reflect.DeepEqual(refusal, want) {
 		t.Fatalf("explicit price invented an invoice: %s %s", sim.Body.String(), promoted.Body.String())
 	}
 }
