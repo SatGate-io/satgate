@@ -65,12 +65,12 @@ def rehash(pack):
     return pack
 
 
-def gateway_pack(f, profile, receipt=None):
+def gateway_pack(f, profile, receipt=None, make=None):
     """A Pack with every outer field the gateway writes."""
     if receipt is None:
         receipt = f.receipt(*profile)
         receipt['metadata'].update(method='POST', path='/synthetic/path')
-    pack = f.pack(receipt)
+    pack = (make or f.pack)(receipt)
     signed = pack['receipts'][0]
     meta = {name: signed['metadata'].get(name, '') for name in ('tenant_id', 'request_id', 'method', 'path')}
     ids = {name: meta[name] for name in ('tenant_id', 'request_id')}
@@ -274,6 +274,29 @@ class Contradictions(unittest.TestCase):
             with self.subTest(surface=surface):
                 self.assertGreater(len(compared), 25)
                 self.assertEqual(sorted(compared - contract - {'receipts'}), [])  # the signed receipts themselves
+
+    def test_a_held_receipt_is_accepted_and_refused_when_the_outer_part_contradicts_it(self):
+        receipt = paid.verified_not_evaluated(self.f)
+        receipt.update(decision='held', decision_reason='held_for_approval', denial_code='APPROVAL_REQUIRED',
+                       approval_id='apr_0123456789abcdef01234567')
+        receipt['metadata'].update(method='POST', path='/synthetic/path')
+        honest = gateway_pack(self.f, None, receipt, lambda r: paid.verified_not_evaluated_pack(self.f, r))
+        lies = {dotted: value for dotted, (profile, value, _) in PAIRS.items() if profile is EVALUATED}
+        lies.update({'decision': 'denied', 'decision_reason': 'policy_denied', 'route_or_tool': '/another',
+                     'correlation.decision_reason': 'policy_allowed', 'budget_state.cost_credits': 5})
+        for surface, module in CHECKERS.items():
+            with self.subTest(surface=surface, case='sound'):
+                result = self.verify(module, honest)
+                self.assertTrue(result['valid'], result['reasons'])
+                self.assertEqual(self.pack_cli(surface, json.dumps(honest))[0], 0)
+            for dotted, value in lies.items():
+                for lie in (value, 'allowed') if dotted.endswith('decision') else (value,):
+                    with self.subTest(surface=surface, field=dotted, lie=lie):
+                        result = self.verify(module, with_outer(honest, dotted, lie))
+                        self.assertFalse(result['valid'])
+                        self.assertTrue(result['checks']['signature_valid'])
+                        self.assertTrue(any(f'pack.{dotted} ' in reason or dotted.startswith('budget_state.') and 'budget_state' in reason
+                                            for reason in result['reasons']), result['reasons'])
 
     def lying_pack(self):
         pack = copy.deepcopy(self.pack)
