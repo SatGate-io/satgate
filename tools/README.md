@@ -23,6 +23,8 @@ The sample is a signed hosted-MCP refusal (`budget_exhausted`) from the homepage
 
 The verifier checks RFC 8785/JCS receipt canonicalization, `receipt_hash`, Ed25519 signature, issuer JWKS anchoring, top-level mirror fields, budget-state mirrors, optional pack hash, and obvious secret leakage.
 
+`pq-receipt-check/` is a Go command that checks the Ed25519, ML-DSA-65 and SLH-DSA-SHA2-128s signatures of one receipt; see [its section in the docs](../docs/agent-receipt-verification.md#check-all-three-signatures-of-a-receipt).
+
 ## Verify a downloaded receipt record
 
 ### Versioned checker bundle
