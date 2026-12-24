@@ -26,18 +26,65 @@ and actual CLIs. No real payment, private Pack, or bearer locator is a fixture.
 
 Mirror comparisons are recursive and type-strict, including objects and arrays:
 `1`, `1.0`, and `true` are not interchangeable. A recomputed unsigned Pack hash
-cannot bypass a signed mirror mismatch. Authority, policy, budget, core identity
-mirrors, and supported budget-state views retain their profile-specific presence
-rules, but not Python's coercing equality.
+cannot bypass a signed mirror mismatch. The `authority`, `policy` and `budget`
+copies, core identity mirrors such as `issuer` and `capability_hash`, and
+supported budget-state views such as `attempted_amount_usd` and
+`remaining_budget_usd` retain their profile-specific presence rules, but not
+Python's coercing equality.
 
 Optional top-level `rail`, `amount_sats`, `payment_hash`, `invoice_hash`,
-`macaroon_hash`, and `paid_rail_context` are supported display mirrors, not new
+`macaroon_hash`, `paid_rail_context`, `transaction`, `network`, `asset`,
+`payer`, `pay_to`, and `amount_atomic` are supported display mirrors, not new
 claims. When present they must have an exactly matching signed counterpart.
 The same binding applies to optional `issued_at`, `evidence_url`, `timestamp`,
 `policy_version`, `jwks_url`, `schema_url`, and `verify_url`. Demo retains its
 existing required `issued_at`/`evidence_url` mirror checks; tools does not newly
 require their presence, except for the Observe gap profile (below). Mirror mismatches emit `pack_primary_mismatch` with the
 field name; budget-state mismatches emit `budget_state_mismatch`.
+
+### The outer part must agree with the signed receipt
+
+The outer part of a Pack is not signed. Where a field listed here repeats a
+value the primary receipt signs, both copies compare the two, in value and JSON
+type, and refuse any difference:
+
+- `tenant_id`, `request_id`, `upstream_contacted`, `upstream_status`,
+  `settlement` and `provider_price_status`;
+- in `correlation`: `evidence_pack_id`, `receipt_id`, `receipt_hash`,
+  `tenant_id`, `request_id`, `route_or_tool`, `decision` and `decision_reason`;
+- in `request_context`: `tenant_id`, `request_id`, `method`, `path` and
+  `route_or_tool`;
+- in `budget_state`, also `credit_unit`, `spend_mode`, `cost_credits` and
+  `projected_cost_credits`.
+
+Apart from these and the mirrors above, no outer name is compared. A field that
+is absent is not compared either, because older Packs may lack it; the presence
+rules above are unchanged.
+
+Where the receipt signs no value, no copy accepts more than what the gateway
+writes in that case: `0` for `cost_credits`, `1 credit = $0.000001` for
+`credit_unit`, no field at all for `upstream_contacted`, `upstream_status`,
+`settlement`, `provider_price_status`, `spend_mode` and
+`projected_cost_credits`, and an empty string for every other listed field.
+A copy can accept less, because each profile's own rules still apply, and
+`demo` keeps some older, stricter ones. `null` is refused in every listed field
+by both copies, because the gateway never writes it there.
+These checks do not extend the signature: every other outer field, such as
+`caveat` or `archived_at`, is still unsigned.
+
+A Pack with archive metadata must carry a matching `evidence_pack_hash`, in both
+copies. A Pack that was never archived has neither.
+
+### A name written twice
+
+A Pack file, a record line or a key file that writes the same name twice in one
+JSON object is refused, at any depth and even when both values are equal. Upper
+and lower case count as the same name, as in the v2 readers. JSON readers differ
+on which of the two they keep, so such a file says two things. When a v1 Pack is
+checked, the exit code is 2 for a repeated name in the Pack file or in the key
+file. When record lines are checked, it is 1 for a record line and 2 for the key
+file. A file whose last `schema_version` names a v2 format goes to the v2 reader,
+which refuses a repeated name with exit code 1, in that file and in its key file.
 
 ### The Pack wrapper's mirrors for the new profiles
 
@@ -253,7 +300,7 @@ A truncation terminal does not prove that a range is complete: an opener without
 
 Problems (exit 1): a pack that does not verify, a pack that does not hold exactly one receipt, a missing or misplaced terminal, a bad terminal hash or signature, unknown terminal fields or invalid truncation markers, a count that differs, receipt hashes that do not match (a receipt dropped, added, changed or moved), a receipt outside the range, out of order or from another issuer, a signing key absent from the required trusted set, a receipt id, pack id or receipt hash twice, a receipt that does not belong to `key_hash`, a window with two openers or two closers, a closer with no opener, **a complete record's window whose closer is overdue**, windows the terminal does not list, counts by reason that differ or are not whole numbers, first or last hashes on an empty record.
 
-A window's closer is overdue when the window's end plus the 15 second grace the gateway waits is at or before the earlier of the range's end (`to`) and the time the record was made (`generated_at`), the window was opened inside the record, and no closer is in it: a complete record has it. That is a problem, not a warning. A window whose closer is not due yet at that point is reported as `pending` (warning `window_closer_pending`), and one whose window runs past the end of the range as `boundary` (warning `window_runs_past_range`): neither fails the record. The output lists every window with its state (`closed`, `pending`, `boundary` or `overdue`) under `window_states`. Warnings (exit 0): a pending or boundary window; a window that began before the record's range; a request id on more than one receipt (an agent can legitimately reuse a JSON-RPC id, so each is a separate decision); calls that went through in Observe with no receipt (counted from the gap receipts); a range that starts before `record_starts_at`.
+A window's closer is overdue when the window's end plus the 15 second grace the gateway waits is at or before the earlier of the range's end (`to`) and the time the record was made (`generated_at`), the window was opened inside the record, and no closer is in it: a complete record has it. That is a problem, not a warning. A window whose closer is not due yet at that point is reported as `pending` (warning `window_closer_pending`), and one whose window runs past the end of the range as `boundary` (warning `window_runs_past_range`): neither fails the record. The output lists every window with its state (`closed`, `pending`, `boundary` or `overdue`) under `window_states`. Warnings (exit 0): a pending or boundary window; a window that began before the record's range; a request id on more than one receipt (an agent can legitimately reuse a JSON-RPC id, so each is a separate decision); calls that went through in Observe with no receipt (counted from the gap receipts); a range that starts before `record_starts_at`; a record made before the end of its range (`range_not_over_when_made`: `to` is later than `generated_at`, so calls made after `generated_at` are not in it), which a cut-off record can carry too.
 
 Exit codes: **0** a verified complete record (`status: complete`, `valid: true`, `complete: true`); **1** an invalid record, including malformed NDJSON (`status: invalid`); **2** file/JWKS loading or CLI usage errors; **3** the `cryptography` package is missing; **4** an authenticated truncated prefix, never a complete record. Warnings alone do not change a complete record's exit 0. JSON includes a one-line `summary`, `N receipts, M refusals, K windows, P problems` (prefixed with truncation information for exit 4), also printed on stderr. `problems: []` alone is not a completeness test: check the status/exit code.
 

@@ -15,7 +15,7 @@
     "• The receipt format version, and whether it's marked as real or a test.",
     "• It rebuilds the signed content in a standard form (RFC 8785), leaving out receipt_hash and signature.",
     "• The SHA-256 receipt_hash and the Ed25519 signature.",
-    "• The signature against SatGate's public keys at /.well-known/jwks.json. A key stored in the pack is only a fallback and doesn't prove who signed.",
+    "• The signature against SatGate's public keys. The receipt names their address in jwks_url: mcp.satgate.io for agent calls (satgate-mcp-saas.fly.dev in receipts up to December 12, 2026), api.satgate.io for your own approvals and HTTP routes. A key stored in the pack is only a fallback and doesn't prove who signed.",
     "• The copies of the result and budget at the top of the pack match the signed receipt.",
     "• The optional evidence_pack_hash, and that tokens and secrets are blanked out.",
     "What the result means.",
