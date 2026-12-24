@@ -26,9 +26,11 @@ and actual CLIs. No real payment, private Pack, or bearer locator is a fixture.
 
 Mirror comparisons are recursive and type-strict, including objects and arrays:
 `1`, `1.0`, and `true` are not interchangeable. A recomputed unsigned Pack hash
-cannot bypass a signed mirror mismatch. Authority, policy, budget, core identity
-mirrors, and supported budget-state views retain their profile-specific presence
-rules, but not Python's coercing equality.
+cannot bypass a signed mirror mismatch. The `authority`, `policy` and `budget`
+copies, core identity mirrors such as `issuer` and `capability_hash`, and
+supported budget-state views such as `attempted_amount_usd` and
+`remaining_budget_usd` retain their profile-specific presence rules, but not
+Python's coercing equality.
 
 Optional top-level `rail`, `amount_sats`, `payment_hash`, `invoice_hash`,
 `macaroon_hash`, `paid_rail_context`, `transaction`, `network`, `asset`,
@@ -57,11 +59,17 @@ type, and refuse any difference:
 
 Apart from these and the mirrors above, no outer name is compared. A field that
 is absent is not compared either, because older Packs may lack it; the presence
-rules above are unchanged. Where the receipt signs no value, only what the
-gateway writes in that case is accepted: an empty string for a name or id, `0`
-for `cost_credits`, `1 credit = $0.000001` for `credit_unit`, and no field at
-all for the others. `null` is refused in every listed field, because the
-gateway never writes it there.
+rules above are unchanged.
+
+Where the receipt signs no value, no copy accepts more than what the gateway
+writes in that case: `0` for `cost_credits`, `1 credit = $0.000001` for
+`credit_unit`, no field at all for `upstream_contacted`, `upstream_status`,
+`settlement`, `provider_price_status`, `spend_mode` and
+`projected_cost_credits`, and an empty string for every other listed field.
+`tools` accepts all of these. `demo` keeps two older, stricter rules: with no
+unit signed it accepts only a Pack without `credit_unit`, and in the sandbox
+profile it refuses an empty `method` or `path`. `null` is refused in every
+listed field by both copies, because the gateway never writes it there.
 These checks do not extend the signature: every other outer field, such as
 `caveat` or `archived_at`, is still unsigned.
 
@@ -73,10 +81,11 @@ copies. A Pack that was never archived has neither.
 A Pack file, a record line or a key file that writes the same name twice in one
 JSON object is refused, at any depth and even when both values are equal. Upper
 and lower case count as the same name, as in the v2 readers. JSON readers differ
-on which of the two they keep, so such a file says two things. The exit code is
-2 for a Pack file or a key file and 1 for a record line. A file whose last
-`schema_version` names a v2 format goes to the v2 reader, which refuses it with
-exit code 1.
+on which of the two they keep, so such a file says two things. When a v1 Pack is
+checked, the exit code is 2 for a repeated name in the Pack file or in the key
+file. When record lines are checked, it is 1 for a record line and 2 for the key
+file. A file whose last `schema_version` names a v2 format goes to the v2 reader,
+which refuses a repeated name with exit code 1, in that file and in its key file.
 
 ### The Pack wrapper's mirrors for the new profiles
 

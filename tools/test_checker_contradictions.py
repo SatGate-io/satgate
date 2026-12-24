@@ -235,6 +235,10 @@ class Contradictions(unittest.TestCase):
         for label, valid in (('1 credit = $0.000001', True), ('1 credit = $1000', False)):
             pack['budget_state']['credit_unit'] = label
             self.assertIs(self.verify(CHECKERS['tools'], pack)['valid'], valid, label)
+            self.assertFalse(self.verify(CHECKERS['demo'], pack)['valid'], label)
+        del pack['budget_state']['credit_unit']
+        for surface, module in CHECKERS.items():
+            self.assertTrue(self.verify(module, pack)['valid'], surface)
 
     def test_null_is_refused_in_every_listed_field_in_both_copies(self):
         """The gateway leaves a field out or writes a value, never null, whether or not the receipt signs one."""
@@ -256,7 +260,9 @@ class Contradictions(unittest.TestCase):
 
     def test_the_contract_names_every_outer_field_that_is_compared(self):
         """Each name the checker's own source mentions is written into the outer part with a lie."""
-        contract = set(re.findall(r'`(\w+)`', (ROOT / 'tools/VERIFIER-CONTRACT.md').read_text()))
+        text = (ROOT / 'tools/VERIFIER-CONTRACT.md').read_text()
+        lists = text[text.index('## Signed mirrors and untrusted input'):text.index('Apart from these and the mirrors above')]
+        contract = set(re.findall(r'`(\w+)`', lists))
         for surface, module in CHECKERS.items():
             names = set(re.findall(r'"([a-z][a-z0-9_]*)"', Path(module.__file__).read_text()))
             compared = set()
@@ -267,7 +273,7 @@ class Contradictions(unittest.TestCase):
                     compared.update({name} if any(f'pack.{name} ' in reason for reason in reasons) else ())
             with self.subTest(surface=surface):
                 self.assertGreater(len(compared), 25)
-                self.assertEqual(sorted(compared - contract), [])
+                self.assertEqual(sorted(compared - contract - {'receipts'}), [])  # the signed receipts themselves
 
     def lying_pack(self):
         pack = copy.deepcopy(self.pack)
