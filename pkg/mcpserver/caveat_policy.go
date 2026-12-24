@@ -304,6 +304,11 @@ func narrowestBudgetLimit(mac *macaroon.Macaroon) (int64, bool, error) {
 // will be forwarded; nothing is rewritten, so what is checked is what the
 // upstream reads. A token with no rules is not parsed at all.
 func (t *TokenInfo) CheckToolArguments(toolName string, params json.RawMessage) *argrules.Denial {
+	return t.CheckToolArgumentsWithOrderCostPolicy(toolName, params, argrules.OrderCostPolicy{})
+}
+
+// CheckToolArgumentsWithOrderCostPolicy also applies the verified route's policy.
+func (t *TokenInfo) CheckToolArgumentsWithOrderCostPolicy(toolName string, params json.RawMessage, policy argrules.OrderCostPolicy) *argrules.Denial {
 	if t == nil {
 		return nil
 	}
@@ -317,7 +322,7 @@ func (t *TokenInfo) CheckToolArguments(toolName string, params json.RawMessage) 
 			return &argrules.Denial{Reason: argrules.ReasonRulesInvalid}
 		}
 	}
-	return argrules.Check(rules, toolName, params)
+	return argrules.CheckWithOrderCostPolicy(rules, toolName, params, policy)
 }
 
 // CollectArgumentRules reads and validates the argument rules in a caveat

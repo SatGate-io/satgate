@@ -25,6 +25,11 @@ const DenialCode = "TOOL_ARGUMENT_DENIED"
 // so the values checked here are the values the upstream reads. Nothing is
 // rewritten.
 func Check(rules []Rule, toolName string, params json.RawMessage) *Denial {
+	return CheckWithOrderCostPolicy(rules, toolName, params, OrderCostPolicy{})
+}
+
+// CheckWithOrderCostPolicy is Check with a host-selected monetary policy.
+func CheckWithOrderCostPolicy(rules []Rule, toolName string, params json.RawMessage, policy OrderCostPolicy) *Denial {
 	if len(rules) == 0 {
 		return nil
 	}
@@ -94,7 +99,7 @@ func Check(rules []Rule, toolName string, params json.RawMessage) *Denial {
 		if rule.Tool != toolName {
 			continue
 		}
-		if d := rule.check(args); d != nil {
+		if d := rule.checkWithPolicy(args, policy); d != nil {
 			return d
 		}
 	}
@@ -144,6 +149,10 @@ func skipJSONValue(dec *json.Decoder) error {
 // The pass/deny verdict depends only on whether some shape has no failing
 // condition; the count only picks which field is reported.
 func (r Rule) check(args map[string]json.RawMessage) *Denial {
+	return r.checkWithPolicy(args, OrderCostPolicy{})
+}
+
+func (r Rule) checkWithPolicy(args map[string]json.RawMessage, policy OrderCostPolicy) *Denial {
 	var best *Denial
 	bestHeld := -1
 	bestAbsent := false
@@ -174,7 +183,7 @@ func (r Rule) check(args map[string]json.RawMessage) *Denial {
 				// The order-cost cap values the whole call with the one
 				// function every order-cost control shares. Its reason, when
 				// the call cannot be valued, is one of its fixed phrases.
-				ok, why := cond.orderCostHolds(r.Tool, args)
+				ok, why := cond.orderCostHolds(r.Tool, args, policy)
 				if ok {
 					held++
 					continue

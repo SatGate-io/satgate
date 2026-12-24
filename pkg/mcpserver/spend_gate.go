@@ -393,10 +393,10 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 		}
 		var r costResult
 		if l.Value == argrules.EventCostBasis {
-			ev, why := argrules.EventOrderMaxCostOfCall(call.Params, call.Tool, l.Schema)
+			ev, why := call.eventOrderCost(l.Schema)
 			r = costResult{cost: argrules.OrderCost{Units: ev.Units}, why: why, closing: ev.Closing}
 		} else {
-			r.cost, r.why = argrules.OrderMaxCostOfCall(call.Params, call.Tool, name)
+			r.cost, r.why = call.orderCost(name)
 		}
 		costs[name] = r
 		return r
@@ -487,6 +487,11 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			sym = canon
 		}
 		var units int64
+		var dollarBuy bool
+		var buyCost argrules.OrderCost
+		if l.Value == "" && l.Field == "dollar_amount" {
+			buyCost, dollarBuy = call.DollarBuyCost()
+		}
 		if l.Value != "" {
 			v := valueOf(l)
 			if !v.why.Valued() {
@@ -502,6 +507,8 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 				continue
 			}
 			units = v.cost.Units
+		} else if dollarBuy {
+			units = buyCost.Units
 		} else {
 			amount, why := argrules.ReadNumericField(call.Params, call.Tool, l.Field)
 			if why != argrules.NumericFieldOK {
@@ -532,7 +539,7 @@ func (g *SpendGate) admit(ctx context.Context, call GateCall, report func(*GateR
 			}
 			r := spendRefusalFor(l, sym, overMessage(call.Tool, l, sym, sharedLeft), sharedLeft)
 			r.SpendLimitID = l.ID
-			if closeApplies || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
+			if closeApplies || dollarBuy || l.Value == argrules.OrderCostBasis && strings.EqualFold(ownName(l), "place_crypto_order") {
 				r.Data["cost"] = formatUnits(units)
 				r.Data["remaining"] = formatUnits(left)
 			}
