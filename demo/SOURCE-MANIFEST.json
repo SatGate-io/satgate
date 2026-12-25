@@ -95,7 +95,7 @@
       "source_path": "demo/verify_evidence_pack.py",
       "source_blob": "76fe89a681d7f15f06a8d941ebef33daabbb7ade",
       "mode": "adapted",
-      "sha256": "adace2e143794fade5bac345ac6c0d286cc0a1a91865e506c29f1eec6e2edb10"
+      "sha256": "59f4aadfbcb04786d4f8476e3fda19e11be9eab791020c3c57cbb05501f389df"
     },
     {
       "public_path": "demo/receipt_decision_v2.py",

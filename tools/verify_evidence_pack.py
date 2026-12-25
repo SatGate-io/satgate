@@ -640,6 +640,10 @@ HOLD_OUTER_MIRRORS = frozenset({
     "paid_rail_context", "pay_to", "payer", "payment_hash", "policy_version", "provider_price_status", "rail",
     "settlement", "timestamp", "transaction", "upstream_contacted", "upstream_status",
 })
+# The names of budget_state that are compared with the first receipt.
+HOLD_BUDGET_STATE_NAMES = frozenset({
+    "attempted_amount_usd", "cost_credits", "credit_unit", "projected_cost_credits", "remaining_budget_usd", "spend_mode",
+})
 INVALID_APPROVAL_HOLD = "An approval hold must name a pending approval and make no balance or spend claim."
 
 
@@ -670,8 +674,13 @@ def outer_part_fits_a_hold(pack: dict[str, Any], primary: dict[str, Any]) -> boo
     for name in HOLD_OUTER_MIRRORS & pack.keys():
         if name not in primary or not strict_json_equal(pack[name], primary[name]):
             return False
-    # The receipts have their own checks. The budget, budget_state, policy and
-    # authority copies are compared with the first receipt as whole objects.
+    # budget_state repeats what the first receipt signs, name by name. Any other
+    # name in it is compared with nothing, so beside a hold it may have none.
+    state = pack.get("budget_state")
+    if isinstance(state, dict) and not state.keys() <= HOLD_BUDGET_STATE_NAMES:
+        return False
+    # The receipts have their own checks. The budget, policy and authority
+    # copies are compared with the first receipt as whole objects.
     return only_names({name: value for name, value in pack.items() if name not in HOLD_OUTER_MIRRORS},
                       HOLD_OUTER_NAMES, "pack", ("receipts", "budget", "budget_state", "policy", "authority"))
 

@@ -326,6 +326,25 @@ class HeldReceiptNames(Checks):
         pack["receipts"].append(self.f.sign(waiting))
         self.refused({"approval of the second": {**pack, "approval_id": APPROVAL}}, "invalid_approval_hold", line=False)
 
+    def test_budget_state_carries_no_other_name_when_a_hold_comes_second(self):
+        # The first receipt is of a kind whose budget_state has no exact shape.
+        waiting = self.f.sign(self.b.base(held(self.f), 10))
+        kinds = (contradictions.EVALUATED, contradictions.PROJECTED, ("allowed", "sandbox_no_spend"), ("denied", "policy_denied"),
+                 ("denied", "auth_missing"))
+        for profile in kinds:
+            label, pack = " / ".join(profile), contradictions.honest_pack(self.f, profile)
+            alone = contradictions.with_outer(pack, "budget_state.zz_invented", "1")
+            pack = contradictions.rehash({**pack, "receipts": [*pack["receipts"], waiting]})
+            self.accepted({label: pack}, line=False)
+            self.refused({f"{label}, budget_state.{name} {value!r}": contradictions.with_outer(pack, f"budget_state.{name}", value)
+                          for name in (*CLAIMS, *controls.SPEND_DETAIL, "approval_id") for value in ("12.01", None)},
+                         "invalid_approval_hold", line=False)
+            # Without a hold in the file the older rule stands.
+            for surface, verifier in paid.VERIFIERS.items():
+                with self.subTest(surface=surface, alone=label):
+                    result = verifier.verify_pack(alone, jwks=self.f.jwks, require_trusted_issuer=True, now=paid.NOW)
+                    self.assertNotIn("invalid_approval_hold", result["reason_codes"])
+
     def test_a_file_without_a_hold_keeps_its_outer_names(self):
         pack = {**self.plain(self.b.base(ea.allowed_free(self.f), 10)), "zz_invented": "1", "cost": "12.01"}
         self.accepted({"allowed": pack})
