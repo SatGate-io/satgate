@@ -69,6 +69,10 @@ DELIBERATE_V1_DIFFERENCES = (
      'The same October pack reader rejects unavailable-check receipts inside records.'),
     (('october-tools',), tuple('pack/unavailable/' + reason for reason in vectors.unavailable.REASONS),
      'invalid', 'October record reader cannot skip unsupported receipt reasons.'),
+    (('pin-tools', 'pin-demo', 'october-tools', 'october-demo', 'bundle-tools', 'receipt-bundle-v2'),
+     ('signed-approval-hold',), False, 'Frozen readers predate the distinct approval-hold profile.'),
+    (('pin-tools', 'october-tools', 'bundle-tools', 'receipt-bundle-v2'),
+     ('pack/signed-approval-hold',), 'invalid', 'Frozen record readers predate the distinct approval-hold profile.'),
 )
 
 
@@ -124,7 +128,7 @@ class ReaderCompatibility(unittest.TestCase):
                    if case['valid'] and not case['name'].startswith('legacy-')}
         self.assertEqual(reasons, self.modules['main-tools'].ALLOWED_DECISION_REASONS | {'payment_verified'})
         self.assertEqual({c['pack']['decision'] for c in self.data['packs'] if c['valid']},
-                         {'allowed', 'paid', 'denied'})
+                         {'allowed', 'paid', 'denied', 'held'})
         names = [c['name'] for c in self.data['packs']]
         self.assertEqual(len(names), len(set(names)))
         for readers, cases, value, reason in DELIBERATE_V1_DIFFERENCES:
@@ -306,8 +310,11 @@ class ReaderCompatibility(unittest.TestCase):
 
     def test_v1_verdicts_byte_for_byte(self):
         # Pin snapshots are byte-identical to the row-01 base's reader scripts.
-        # Compare entire verdicts, not just acceptance booleans.
+        # Compare entire verdicts for historical cases, not just acceptance.
+        # The new signed hold has an explicit new-vs-frozen check above.
         for case in self.data['packs']:
+            if case['name'] == 'signed-approval-hold':
+                continue
             for kind in ('tools', 'demo'):
                 for options in ({}, {'require_trusted_issuer': False, 'jwks': None},
                                 {'jwks': {'keys': []}}):

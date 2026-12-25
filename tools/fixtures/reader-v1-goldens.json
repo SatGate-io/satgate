@@ -2727,6 +2727,87 @@
       "valid": true
     },
     {
+      "name": "signed-approval-hold",
+      "pack": {
+        "authority": {
+          "capability_hash": "sha256:verified-capability",
+          "provenance_level": "verified_macaroon_caveats",
+          "raw_budget_id": "redacted",
+          "raw_capability_token": "redacted",
+          "raw_parent_token_id": "redacted",
+          "raw_token_id": "redacted"
+        },
+        "budget": {
+          "cost_credits": 0,
+          "spend_mode": "not_evaluated"
+        },
+        "budget_state": {
+          "cost_credits": 0,
+          "spend_mode": "not_evaluated"
+        },
+        "capability_hash": "sha256:verified-capability",
+        "decision": "held",
+        "decision_reason": "held_for_approval",
+        "evidence_pack_id": "test-pack",
+        "evidence_url": "https://issuer.example/synthetic-proof",
+        "issued_at": "2026-01-01T00:00:00Z",
+        "issuer": "https://issuer.example",
+        "policy": {
+          "policy_id": "test-policy",
+          "policy_version": "v1"
+        },
+        "receipt_hash": "sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w",
+        "receipt_id": "test-receipt",
+        "receipts": [
+          {
+            "approval_id": "apr_0123456789abcdef01234567",
+            "authority": {
+              "capability_hash": "sha256:verified-capability",
+              "provenance_level": "verified_macaroon_caveats",
+              "raw_budget_id": "redacted",
+              "raw_capability_token": "redacted",
+              "raw_parent_token_id": "redacted",
+              "raw_token_id": "redacted"
+            },
+            "budget": {
+              "cost_credits": 0,
+              "spend_mode": "not_evaluated"
+            },
+            "canonicalization": "jcs-rfc8785",
+            "capability_hash": "sha256:verified-capability",
+            "decision": "held",
+            "decision_reason": "held_for_approval",
+            "denial_code": "APPROVAL_REQUIRED",
+            "evidence_pack_id": "test-pack",
+            "evidence_url": "https://issuer.example/synthetic-proof",
+            "hash_algorithm": "sha256",
+            "issued_at": "2026-01-01T00:00:00Z",
+            "issuer": "https://issuer.example",
+            "issuer_kid": "test-key",
+            "metadata": {
+              "public_key_ed25519_b64": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+              "request_id": "test-request",
+              "tenant_id": "test-tenant"
+            },
+            "policy": {
+              "policy_id": "test-policy",
+              "policy_version": "v1"
+            },
+            "policy_version": "v1",
+            "receipt_hash": "sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w",
+            "receipt_id": "test-receipt",
+            "route_or_tool": "/synthetic",
+            "schema_version": "satgate.receipt.v1",
+            "signature": "ed25519:gCQOtH8vbkReBqF-fRg0j5qBHwG8bUqwZtF0Y0Pbw0qBuhsxcal9jcN-nXMW_ALTx3tVpuzFPyUjXHHe69JLAw",
+            "signature_algorithm": "ed25519"
+          }
+        ],
+        "route_or_tool": "/synthetic",
+        "schema_version": "satgate.evidence_pack.v1"
+      },
+      "valid": true
+    },
+    {
       "name": "unknown-receipt-version",
       "pack": {
         "authority": {
@@ -3882,6 +3963,11 @@
       "name": "pack/approval-hold",
       "status": null,
       "text": "{\"authority\": {\"provenance_level\": \"verified_macaroon_caveats\"}, \"budget\": {\"cost_credits\": 1, \"credit_unit\": \"credit\", \"spend_mode\": \"evaluated\"}, \"budget_state\": {\"attempted_amount_usd\": 1, \"credit_unit\": \"credit\", \"remaining_budget_usd\": 0}, \"decision\": \"denied\", \"decision_reason\": \"policy_denied\", \"evidence_pack_id\": \"test-pack\", \"evidence_url\": \"https://issuer.example/synthetic-proof\", \"issued_at\": \"2026-01-01T00:00:00Z\", \"issuer\": \"https://issuer.example\", \"policy\": {\"policy_id\": \"test-policy\", \"policy_version\": \"v1\"}, \"receipt_hash\": \"sha256:C4pTCSq0m8tcx5U24l-7zkMOS6_OSjVFOGMwy-i-Ib4\", \"receipt_id\": \"test-receipt\", \"receipts\": [{\"approval_id\": \"apr_0123456789abcdef\", \"attempted_amount_usd\": 1, \"authority\": {\"provenance_level\": \"verified_macaroon_caveats\"}, \"budget\": {\"cost_credits\": 1, \"credit_unit\": \"credit\", \"spend_mode\": \"evaluated\"}, \"canonicalization\": \"jcs-rfc8785\", \"decision\": \"denied\", \"decision_reason\": \"policy_denied\", \"denial_code\": \"APPROVAL_REQUIRED\", \"evidence_pack_id\": \"test-pack\", \"evidence_url\": \"https://issuer.example/synthetic-proof\", \"hash_algorithm\": \"sha256\", \"issued_at\": \"2026-01-01T00:00:00Z\", \"issuer\": \"https://issuer.example\", \"issuer_kid\": \"test-key\", \"metadata\": {\"public_key_ed25519_b64\": \"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\", \"request_id\": \"test-request\", \"tenant_id\": \"test-tenant\"}, \"policy\": {\"policy_id\": \"test-policy\", \"policy_version\": \"v1\"}, \"policy_version\": \"v1\", \"receipt_hash\": \"sha256:C4pTCSq0m8tcx5U24l-7zkMOS6_OSjVFOGMwy-i-Ib4\", \"receipt_id\": \"test-receipt\", \"remaining_budget_usd\": 0, \"route_or_tool\": \"/synthetic\", \"schema_version\": \"satgate.receipt.v1\", \"signature\": \"ed25519:ihppUmAJ_AWnGJhTbE_o3Q9lZpVAZawT2t9NMORONK5QKs3OuNrX_38X05e15JvUgG0fO6cgDAcY7U1rt-zlAA\", \"signature_algorithm\": \"ed25519\"}], \"route_or_tool\": \"/synthetic\", \"schema_version\": \"satgate.evidence_pack.v1\"}\n{\"canonicalization\": \"jcs-rfc8785\", \"count\": 1, \"counts_by_decision_reason\": {\"policy_denied\": 1}, \"first_receipt_hash\": \"sha256:C4pTCSq0m8tcx5U24l-7zkMOS6_OSjVFOGMwy-i-Ib4\", \"from\": \"2026-01-01T00:00:00Z\", \"generated_at\": \"2026-01-01T12:00:00Z\", \"hash_algorithm\": \"sha256\", \"issuer\": \"https://issuer.example\", \"issuer_kid\": \"test-key\", \"key_hash\": \"sha256:agent-key-1\", \"last_receipt_hash\": \"sha256:C4pTCSq0m8tcx5U24l-7zkMOS6_OSjVFOGMwy-i-Ib4\", \"manifest_hash\": \"sha256:_42m5aNbzQJ02f1b7H2tyWs_s27qhMD8lyrM4y4CnGY\", \"metadata\": {\"public_key_ed25519_b64\": \"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\"}, \"receipt_hashes_sha256\": \"sha256:FyoZspQq30SMUvrYe-jhbsUgz2nvIF9n5vunhmjntwY\", \"schema_version\": \"satgate.receipt_record_manifest.v1\", \"signature\": \"ed25519:uDGBRuGts-MvtRFYOTQ-gAQ_Fx10QQWmZ-EkaerZjR8tPu6wKDjSf5X0GXzbXusT3FGnSI-cVvq0c62s8q3JAw\", \"signature_algorithm\": \"ed25519\", \"to\": \"2026-01-02T00:00:00Z\", \"windows\": []}\n"
+    },
+    {
+      "name": "pack/signed-approval-hold",
+      "status": null,
+      "text": "{\"authority\": {\"capability_hash\": \"sha256:verified-capability\", \"provenance_level\": \"verified_macaroon_caveats\", \"raw_budget_id\": \"redacted\", \"raw_capability_token\": \"redacted\", \"raw_parent_token_id\": \"redacted\", \"raw_token_id\": \"redacted\"}, \"budget\": {\"cost_credits\": 0, \"spend_mode\": \"not_evaluated\"}, \"budget_state\": {\"cost_credits\": 0, \"spend_mode\": \"not_evaluated\"}, \"capability_hash\": \"sha256:verified-capability\", \"decision\": \"held\", \"decision_reason\": \"held_for_approval\", \"evidence_pack_id\": \"test-pack\", \"evidence_url\": \"https://issuer.example/synthetic-proof\", \"issued_at\": \"2026-01-01T00:00:00Z\", \"issuer\": \"https://issuer.example\", \"policy\": {\"policy_id\": \"test-policy\", \"policy_version\": \"v1\"}, \"receipt_hash\": \"sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w\", \"receipt_id\": \"test-receipt\", \"receipts\": [{\"approval_id\": \"apr_0123456789abcdef01234567\", \"authority\": {\"capability_hash\": \"sha256:verified-capability\", \"provenance_level\": \"verified_macaroon_caveats\", \"raw_budget_id\": \"redacted\", \"raw_capability_token\": \"redacted\", \"raw_parent_token_id\": \"redacted\", \"raw_token_id\": \"redacted\"}, \"budget\": {\"cost_credits\": 0, \"spend_mode\": \"not_evaluated\"}, \"canonicalization\": \"jcs-rfc8785\", \"capability_hash\": \"sha256:verified-capability\", \"decision\": \"held\", \"decision_reason\": \"held_for_approval\", \"denial_code\": \"APPROVAL_REQUIRED\", \"evidence_pack_id\": \"test-pack\", \"evidence_url\": \"https://issuer.example/synthetic-proof\", \"hash_algorithm\": \"sha256\", \"issued_at\": \"2026-01-01T00:00:00Z\", \"issuer\": \"https://issuer.example\", \"issuer_kid\": \"test-key\", \"metadata\": {\"public_key_ed25519_b64\": \"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\", \"request_id\": \"test-request\", \"tenant_id\": \"test-tenant\"}, \"policy\": {\"policy_id\": \"test-policy\", \"policy_version\": \"v1\"}, \"policy_version\": \"v1\", \"receipt_hash\": \"sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w\", \"receipt_id\": \"test-receipt\", \"route_or_tool\": \"/synthetic\", \"schema_version\": \"satgate.receipt.v1\", \"signature\": \"ed25519:gCQOtH8vbkReBqF-fRg0j5qBHwG8bUqwZtF0Y0Pbw0qBuhsxcal9jcN-nXMW_ALTx3tVpuzFPyUjXHHe69JLAw\", \"signature_algorithm\": \"ed25519\"}], \"route_or_tool\": \"/synthetic\", \"schema_version\": \"satgate.evidence_pack.v1\"}\n{\"canonicalization\": \"jcs-rfc8785\", \"count\": 1, \"counts_by_decision_reason\": {\"held_for_approval\": 1}, \"first_receipt_hash\": \"sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w\", \"from\": \"2026-01-01T00:00:00Z\", \"generated_at\": \"2026-01-01T12:00:00Z\", \"hash_algorithm\": \"sha256\", \"issuer\": \"https://issuer.example\", \"issuer_kid\": \"test-key\", \"key_hash\": \"sha256:agent-key-1\", \"last_receipt_hash\": \"sha256:miaROEWgvUsrDyTjLmVbR8GwIfj2MLfVkBK1GBtOA5w\", \"manifest_hash\": \"sha256:zzeJPbP8YJikMR67atv7_JTHyO3ydBckXoM19myPdg8\", \"metadata\": {\"public_key_ed25519_b64\": \"A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg\"}, \"receipt_hashes_sha256\": \"sha256:J2O35o3BLTUc3JJwZapeBjejGx8MaA9e5XXBsgYBt0o\", \"schema_version\": \"satgate.receipt_record_manifest.v1\", \"signature\": \"ed25519:Cxvxu_cWaC0yUhYVqQRkgPxBjOLsVy6xN4TRfaL5Iq52Dkee26t_f4n6rv4-hLWCv1CkOl9sIwlfi-Dk7VnMDg\", \"signature_algorithm\": \"ed25519\", \"to\": \"2026-01-02T00:00:00Z\", \"windows\": []}\n"
     },
     {
       "name": "pack/unknown-receipt-version",

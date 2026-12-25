@@ -541,7 +541,7 @@ T21 allowed inside a spending limit, priced (signer down)
 T22 order held for the owner's approval (signer up)
   responses:
     {"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"place_crypto_order: calls with dollar_amount above $50 need the owner's approval; the call is waiting for the owner","data":{"above":"50","approval_id":"<id>","error":"APPROVAL_REQUIRED","evidence_pack_id":"ep_1","evidence_url":"https://issuer.example/v1/evidence/evid_1","expires_at":"<time>","field":"dollar_amount","receipt_hash":"sha256:1","receipt_id":"rcpt_1","retry":"send the same call again after the owner approves","tool":"place_crypto_order"}}}
-  signed: [denied/policy_denied/APPROVAL_REQUIRED]
+  signed: [held/held_for_approval/APPROVAL_REQUIRED]
   asked: 1
   preflights: 1
   forwarded: 0
@@ -578,7 +578,7 @@ T24 held order, owner approves, agent sends it again (signer up)
   responses:
     {"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"place_crypto_order: calls with dollar_amount above $50 need the owner's approval; the call is waiting for the owner","data":{"above":"50","approval_id":"<id>","error":"APPROVAL_REQUIRED","evidence_pack_id":"ep_1","evidence_url":"https://issuer.example/v1/evidence/evid_1","expires_at":"<time>","field":"dollar_amount","receipt_hash":"sha256:1","receipt_id":"rcpt_1","retry":"send the same call again after the owner approves","tool":"place_crypto_order"}}}
     {"jsonrpc":"2.0","id":2,"result":{"_meta":{"satgate_evidence":{"evidence_pack_id":"ep_2","evidence_url":"https://issuer.example/v1/evidence/evid_2","receipt_hash":"sha256:2","receipt_id":"rcpt_2"}},"content":[{"text":"ok","type":"text"}],"isError":false}}
-  signed: [allowed/budget_authorized denied/policy_denied/APPROVAL_REQUIRED]
+  signed: [allowed/budget_authorized held/held_for_approval/APPROVAL_REQUIRED]
   asked: 2
   preflights: 2
   forwarded: 1

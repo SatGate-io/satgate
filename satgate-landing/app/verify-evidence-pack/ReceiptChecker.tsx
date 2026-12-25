@@ -15,7 +15,7 @@ export const checkGroups = [
   ['production_artifact', 'receipt_*_production_artifact', 'time_valid', 'receipt_*_time_valid',
     'receipt_*_decision', 'receipt_*_decision_reason', 'receipt_*_paid_rail',
     'receipt_*_unavailable_check_refusal', 'receipt_*_allowed_not_evaluated',
-    'receipt_*_rate_limit_window', 'receipt_*_observe_unrecorded', 'receipt_*_new_profile_provenance',
+    'receipt_*_rate_limit_window', 'receipt_*_observe_unrecorded', 'receipt_*_new_profile_provenance', 'receipt_*_approval_hold',
     'pack_paid_rail', 'pack_no_forbidden_claims', 'no_secret_leakage'],
 ] as const;
 const reasons = [

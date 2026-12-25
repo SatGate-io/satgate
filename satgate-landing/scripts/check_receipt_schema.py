@@ -117,7 +117,7 @@ if schema.get("$id") != "https://satgate.io/.well-known/satgate-receipt.schema.j
     errors.append("schema $id must be canonical receipt schema URL")
 if schema.get("properties", {}).get("schema_version", {}).get("const") != "satgate.receipt.v1":
     errors.append("schema must const-pin schema_version to satgate.receipt.v1")
-if schema.get("properties", {}).get("decision", {}).get("enum") != ["allowed", "denied", "delegated", "revoked", "paid"]:
+if schema.get("properties", {}).get("decision", {}).get("enum") != ["allowed", "denied", "delegated", "revoked", "paid", "held"]:
     errors.append("schema decision enum must stay closed and ordered")
 for field in ["schema_version", "schema_url", "receipt_id", "evidence_pack_id", "issuer", "issuer_kid", "decision", "decision_reason", "policy_version", "timestamp", "canonicalization", "hash_algorithm", "signature_algorithm", "receipt_hash", "signature"]:
     if field not in schema.get("required", []):
