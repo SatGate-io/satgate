@@ -46,7 +46,7 @@ RECORD_READERS = {name: path.with_name('verify_receipt_record.py')
 IMMUTABLE_BUNDLE_MANIFESTS = {
     'unavailable-check-v1': '96f4c6353961c3f1f9c2e01aa548497d22171592b801b04920281443528d48b0',
     'receipt-bundle-v2': '57faf26a74f94c375d3f4cb4dd5cc6851d5112fcca9e9bb32b8eea891b683c2a',
-    'receipt-bundle-v3': 'a3ca7e65fc02b4ca23fb80f97834b183fb5f3992672a6681b8c9452a75a40268',
+    'receipt-bundle-v3': 'a6834288e4022254588337fcdf307929463f6b5d33088ed3779fde1b021b77ea',
 }
 PIN_HASHES = {
     'tools/verify_evidence_pack.py': '251369698bd2461a65f4624bdc0f0759091c2271b56f8096d5e47e2837b13575',

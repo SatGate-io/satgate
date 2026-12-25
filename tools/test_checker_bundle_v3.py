@@ -185,6 +185,22 @@ class CheckerBundleV3(unittest.TestCase):
                 receipt.update(change)
                 self.assertEqual(self.check_pack(NEW, held_pack(self.f, receipt))[0], 1)
 
+    def test_a_held_receipt_with_a_spend_field_is_refused_alone_and_in_a_record(self):
+        for name, change in controls.HELD_WITH_SPEND.items():
+            with self.subTest(case=name):
+                receipt = self.b.base(held(self.f), 10)
+                for field, value in copy.deepcopy(change).items():
+                    if field in ('metadata', 'policy'):
+                        receipt[field].update(value)
+                    else:
+                        receipt[field] = value
+                pack = held_pack(self.f, receipt)
+                code, result = self.check_pack(NEW, pack)
+                self.assertEqual((code, result['reason_codes'], result['checks']['signature_valid']),
+                                 (1, ['invalid_approval_hold'], True))
+                code, result = self.check_record(NEW, [pack])
+                self.assertEqual((code, result['status']), (1, 'invalid'))
+
     def test_every_compatibility_vector_gets_the_whole_answer_of_the_tools_reader(self):
         options = dict(jwks=self.goldens['jwks'], require_trusted_issuer=True, now=self.goldens['now'])
         tools, bundle = (matrix.load_pack(path / 'verify_evidence_pack.py', name) for path, name in (
