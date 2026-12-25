@@ -36,14 +36,14 @@ when its signatures are good.
 The record script imports its sibling `verify_evidence_pack.py`: download both,
 requirements and contract as one version, not an isolated record script. The
 versioned directory is `tools/checker-bundles/receipt-bundle-v3/` at commit
-`bdea73cdd4a9970d49ed71b066b201e574e4ae3b`. Pin that full commit. Do not use
+`03212da32fed839217de702cade36dc98d47a77e`. Pin that full commit. Do not use
 mutable `main` as an audit pin or trust a version/link supplied by the record itself.
 
 Download from that immutable commit, then verify the hash list obtained from the
 same trusted source before installing dependencies or executing code:
 
 ```bash
-REF=bdea73cdd4a9970d49ed71b066b201e574e4ae3b
+REF=03212da32fed839217de702cade36dc98d47a77e
 mkdir -p receipt-bundle-v3
 cd receipt-bundle-v3
 BASE="https://raw.githubusercontent.com/SatGate-io/satgate/$REF/tools/checker-bundles/receipt-bundle-v3"
