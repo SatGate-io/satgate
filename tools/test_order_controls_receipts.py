@@ -204,12 +204,13 @@ class OrderControlReceipts(unittest.TestCase):
 
 
 def limit_verifiers():
-    """The demo copy and the released receipt-bundle-v2 checker, as shipped."""
+    """The demo copy and the released receipt-bundle-v2 and -v3 checkers, as shipped."""
     import importlib.util
     out = {}
     for surface, path in (
         ("demo", ROOT / "demo" / "verify_evidence_pack.py"),
         ("receipt-bundle-v2", ROOT / "tools" / "checker-bundles" / "receipt-bundle-v2" / "verify_evidence_pack.py"),
+        ("receipt-bundle-v3", ROOT / "tools" / "checker-bundles" / "receipt-bundle-v3" / "verify_evidence_pack.py"),
     ):
         spec = importlib.util.spec_from_file_location("verify_" + surface.replace("-", "_"), path)
         module = importlib.util.module_from_spec(spec)
