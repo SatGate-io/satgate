@@ -286,6 +286,22 @@ def contains_forbidden_claim(value: Any) -> bool:
     return False
 
 
+def contains_spend_detail(value: Any) -> bool:
+    """True if any key, at any depth, starts with "spend" (spend_window,
+    spend_limits and any later spend_ field), whatever its value. Only the
+    approval-hold check uses it: other receipts may carry these fields."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if isinstance(key, str) and balance_key_form(key).startswith("spend"):
+                return True
+            if contains_spend_detail(child):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(contains_spend_detail(child) for child in value)
+    return False
+
+
 class VerificationError(Exception):
     pass
 
@@ -833,6 +849,7 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
             and isinstance(approval_id, str) and re.fullmatch(r"apr_[0-9a-f]{24}", approval_id)
             and not any(field in receipt for field in RATE_WINDOW_FIELDS + UNRECORDED_FIELDS)
             and makes_no_balance_claim(receipt)
+            and not contains_spend_detail({k: v for k, v in receipt.items() if k != "budget"})
         )
         if not checks[f"{prefix}_approval_hold"]:
             fail("invalid_approval_hold", "An approval hold must name a pending approval and make no balance or spend claim.")
