@@ -286,20 +286,149 @@ def contains_forbidden_claim(value: Any) -> bool:
     return False
 
 
-def contains_spend_detail(value: Any) -> bool:
-    """True if any key, at any depth, starts with "spend" (spend_window,
-    spend_limits and any later spend_ field), whatever its value. Only the
-    approval-hold check uses it: other receipts may carry these fields."""
+# A held receipt says an order waits. It read no balance and spent nothing, so
+# it is a closed list: the names the gateway writes on one, and no other. A name
+# listed here with names of its own is an object that holds only those. Every
+# other value is plain, never an object or a list. A name the gateway adds to a
+# held receipt later has to be added here before it is signed. Both distributed
+# copies carry this block; tools/test_held_receipt_names.py holds them to the
+# same text and the same cases.
+HOLD_NAMES = {
+    "receipt": frozenset({
+        "approval_id", "argument_field", "authority", "budget", "canonicalization", "capability_hash", "decision",
+        "decision_reason", "denial_code", "event_history_ref", "evidence_access_id", "evidence_pack_id", "evidence_url",
+        "hash_algorithm", "issued_at", "issuer", "issuer_kid", "issuer_trusted", "jwks_url", "metadata", "policy",
+        "policy_version", "receipt_hash", "receipt_id", "route_or_tool", "schema_url", "schema_version", "signature",
+        "signature_algorithm", "timestamp", "trust_anchor", "verify_url",
+    }),
+    "authority": frozenset({
+        "budget_id_hash", "budget_subject_hash", "capability_hash", "delegation_budget", "delegation_depth",
+        "parent_token_id_hash", "provenance_level", "raw_budget_id", "raw_capability_token", "raw_parent_token_id",
+        "raw_token_id", "token_id_hash",
+    }),
+    "metadata": frozenset({
+        "mcp_house_connection", "mcp_jsonrpc_id_raw", "mcp_upstream_id", "method", "path", "public_key_ed25519_b64",
+        "request_id", "surface", "tenant_id",
+    }),
+    "policy": frozenset({
+        "hash", "id", "name", "policy_decision_mode", "policy_effective_hash", "policy_id", "policy_id_hash",
+        "policy_source", "policy_version", "policy_version_hash", "route_or_tool", "version",
+    }),
+}
+# The unsigned outer part of a file with a held receipt is a closed list too:
+# what the gateway writes around a receipt, with or without its archive data.
+HOLD_OUTER_NAMES = {
+    "pack": frozenset({
+        "archive_profile", "archive_retention", "archive_storage", "archived_at", "authority", "budget", "budget_state",
+        "capability_hash", "caveat", "correlation", "decision", "decision_reason", "evidence_pack_hash",
+        "evidence_pack_id", "evidence_url", "issued_at", "issuer", "jwks_url", "policy", "previous_evidence_pack_hash",
+        "receipt_hash", "receipt_id", "receipts", "redaction", "request_context", "request_id", "route_or_tool",
+        "schema_url", "schema_version", "tenant_id", "verify_url",
+    }),
+    "correlation": frozenset({
+        "decision", "decision_reason", "evidence_pack_id", "receipt_hash", "receipt_id", "request_id", "route_or_tool",
+        "tenant_id",
+    }),
+    "redaction": frozenset({"authorization_header", "raw_budget_id", "raw_capability_token"}),
+    "request_context": frozenset({"method", "path", "request_id", "route_or_tool", "tenant_id"}),
+}
+# Outer names that only repeat a signed value: the others the contract lists,
+# and the approval's own. Each may stand there only when the first receipt
+# signs that name with the same value, so beside a hold nothing can be claimed.
+HOLD_OUTER_MIRRORS = frozenset({
+    "amount_atomic", "amount_sats", "approval_id", "asset", "denial_code", "invoice_hash", "macaroon_hash", "network",
+    "paid_rail_context", "pay_to", "payer", "payment_hash", "policy_version", "provider_price_status", "rail",
+    "settlement", "timestamp", "transaction", "upstream_contacted", "upstream_status",
+})
+INVALID_APPROVAL_HOLD = "An approval hold must name a pending approval and make no balance or spend claim."
+
+
+def is_approval_hold(receipt: dict[str, Any]) -> bool:
+    return receipt.get("decision") == "held" or receipt.get("decision_reason") == "held_for_approval"
+
+
+def only_names(value: dict[str, Any], names: dict[str, frozenset[str]], part: str, checked_elsewhere: tuple[str, ...] = ()) -> bool:
+    """True if value carries only the names listed for this part, at every level."""
+    for name, child in value.items():
+        if name in checked_elsewhere:
+            continue
+        if name not in names[part]:
+            return False
+        if name in names:
+            if not isinstance(child, dict) or not only_names(child, names, name):
+                return False
+        elif isinstance(child, (dict, list)):
+            return False
+    return True
+
+
+def hold_carries_only_its_names(receipt: dict[str, Any]) -> bool:
+    return only_names(receipt, HOLD_NAMES, "receipt", ("budget",))  # Its budget has one exact shape.
+
+
+def outer_part_fits_a_hold(pack: dict[str, Any], primary: dict[str, Any]) -> bool:
+    for name in HOLD_OUTER_MIRRORS & pack.keys():
+        if name not in primary or not strict_json_equal(pack[name], primary[name]):
+            return False
+    # The receipts have their own checks. The budget, budget_state, policy and
+    # authority copies are compared with the first receipt as whole objects.
+    return only_names({name: value for name, value in pack.items() if name not in HOLD_OUTER_MIRRORS},
+                      HOLD_OUTER_NAMES, "pack", ("receipts", "budget", "budget_state", "policy", "authority"))
+
+
+# An allowed call that reads no credit balance can still count against dollar
+# limits the owner set. The gateway then signs them: the window, the limit and
+# the total after the call, and in spend_limits every limit it counted against.
+# In that exact form, and nowhere else, the name "limit" is the owner's dollar
+# limit and no balance claim.
+SPEND_WINDOWS = ("day", "week")
+MAX_SPEND_LIMITS = 8
+SPEND_AMOUNT_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+SPEND_SYMBOL_RE = re.compile(r"[A-Z0-9.]{1,12}")
+
+
+def is_spend_amount(value: Any) -> bool:
+    return isinstance(value, str) and len(value) <= 40 and SPEND_AMOUNT_RE.fullmatch(value) is not None
+
+
+def names_a_spend_limit(value: dict[str, Any], prefix: str, limit: str) -> bool:
+    """One limit: its window, amount and total, and what may stand beside them."""
+    return (
+        value.get(prefix + "window") in SPEND_WINDOWS
+        and is_spend_amount(value.get(limit)) and is_spend_amount(value.get(prefix + "window_total"))
+        and value.get(prefix + "shared", True) is True
+        and all(isinstance(value.get(prefix + name, "-"), str) and bool(value.get(prefix + name, "-")) for name in ("unit", "counts"))
+    )
+
+
+def has_written_spend_limits(receipt: dict[str, Any]) -> bool:
+    """spend_limits as the gateway writes it, beside the fields it writes with it."""
+    entries = receipt.get("spend_limits")
+    symbol = receipt.get("spend_symbol", "BTC")  # Only a present symbol is judged.
+    return bool(
+        (receipt.get("decision"), receipt.get("decision_reason")) == ("allowed", "policy_allowed")
+        and "denial_code" not in receipt
+        and names_a_spend_limit(receipt, "spend_", "spend_limit")
+        and isinstance(symbol, str) and SPEND_SYMBOL_RE.fullmatch(symbol)
+        and isinstance(entries, list) and 1 <= len(entries) <= MAX_SPEND_LIMITS
+        and all(isinstance(entry, dict) and entry.keys() <= {"window", "limit", "window_total", "shared", "unit", "counts"}
+                and names_a_spend_limit(entry, "", "limit") for entry in entries)
+    )
+
+
+def outside_budget(receipt: dict[str, Any]) -> dict[str, Any]:
+    """What the no-balance rules read: the receipt without its budget, and
+    without a spend_limits in the form the gateway writes."""
+    aside = {"budget", "spend_limits"} if has_written_spend_limits(receipt) else {"budget"}
+    return {name: value for name, value in receipt.items() if name not in aside}
+
+
+def has_other_spend_limits(value: Any) -> bool:
+    """True if a spend_limits stands anywhere in it, in any spelling."""
     if isinstance(value, dict):
-        for key, child in value.items():
-            if isinstance(key, str) and balance_key_form(key).startswith("spend"):
-                return True
-            if contains_spend_detail(child):
-                return True
-        return False
-    if isinstance(value, list):
-        return any(contains_spend_detail(child) for child in value)
-    return False
+        return any((isinstance(name, str) and balance_key_form(name) == "spendlimits") or has_other_spend_limits(child)
+                   for name, child in value.items())
+    return isinstance(value, list) and any(has_other_spend_limits(child) for child in value)
 
 
 class VerificationError(Exception):
@@ -698,7 +827,7 @@ def valid_x402_paid_rail(receipt):
         and receipt.get("rail") == "x402"
         and type(amount) is int and 0 < amount <= 2**53 - 1
         and _is_lower_hex(receipt.get("transaction"), 66)
-        and network in X402_USDC
+        and isinstance(network, str) and network in X402_USDC
         and receipt.get("asset") == X402_USDC.get(network)
         and all(_is_lower_hex(receipt.get(k), 42) for k in ("asset", "payer", "pay_to"))
         and strict_json_equal(receipt.get("authority"), {"provenance_level": "settled_x402_authorization"})
@@ -841,7 +970,7 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
     decision = str(receipt.get("decision", ""))
     decision_reason = str(receipt.get("decision_reason", ""))
     decision_profile = decision_profile_for(receipt)
-    if decision == "held" or decision_reason == "held_for_approval":
+    if is_approval_hold(receipt):
         approval_id = receipt.get("approval_id")
         checks[f"{prefix}_approval_hold"] = bool(
             (decision, decision_reason) == ("held", "held_for_approval")
@@ -849,10 +978,10 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
             and isinstance(approval_id, str) and re.fullmatch(r"apr_[0-9a-f]{24}", approval_id)
             and not any(field in receipt for field in RATE_WINDOW_FIELDS + UNRECORDED_FIELDS)
             and makes_no_balance_claim(receipt)
-            and not contains_spend_detail({k: v for k, v in receipt.items() if k != "budget"})
+            and hold_carries_only_its_names(receipt)
         )
         if not checks[f"{prefix}_approval_hold"]:
-            fail("invalid_approval_hold", "An approval hold must name a pending approval and make no balance or spend claim.")
+            fail("invalid_approval_hold", INVALID_APPROVAL_HOLD)
     if decision_reason in UNAVAILABLE_CHECK_REASONS:
         checks[f"{prefix}_unavailable_check_refusal"] = (
             decision == "denied"
@@ -873,6 +1002,7 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
         authority = authority_value if isinstance(authority_value, dict) else {}
         metadata = metadata_value if isinstance(metadata_value, dict) else {}
         capability_hash = receipt.get("capability_hash")
+        claims = outside_budget(receipt)
         checks[f"{prefix}_verified_not_evaluated"] = (
             (decision, decision_reason) in VERIFIED_NOT_EVALUATED_PAIRS
             and isinstance(authority_value, dict)
@@ -884,8 +1014,9 @@ def verify_receipt(receipt: dict[str, Any], index: int, reasons: list[str], reas
             and authority.get("capability_hash") == capability_hash
             and strict_json_equal(receipt.get("budget"), VERIFIED_NOT_EVALUATED_BUDGET)
             and not any(field in receipt for field in VERIFIED_NOT_EVALUATED_FORBIDDEN_FIELDS)
-            and not contains_balance_claim({k: v for k, v in receipt.items() if k != "budget"})
-            and (not is_new_profile_receipt(receipt) or not contains_forbidden_claim({k: v for k, v in receipt.items() if k != "budget"}))
+            and not contains_balance_claim(claims)
+            and (not is_new_profile_receipt(receipt) or not contains_forbidden_claim(claims))
+            and not ((decision, decision_reason) == ("allowed", "policy_allowed") and has_other_spend_limits(claims))
             and isinstance(metadata_value, dict)
             and not any(field in metadata for field in ("cost_credits", "credit_unit", "limit", "limit_credits", "projected_cost_credits", "remaining_credits", "used"))
             and not contains_any_key(policy_value, {"limit_credits", "remaining_after_credits", "remaining_before_credits", "remaining_budget_usd", "remaining_credits"})
@@ -1578,6 +1709,11 @@ def _verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, requi
         )
         if not checks["pack_no_forbidden_claims"]:
             add_reason(reasons, reason_codes, "invalid_not_evaluated_provenance", "pack wrapper of a no-balance receipt carries a budget, spend or payment claim (or a budget_state that is not the exact no-balance budget)")
+
+    if any(is_approval_hold(r) for r in receipts) and not outer_part_fits_a_hold(pack, primary):
+        # Recorded only when it fails, so the verdict on an honest Pack stays as it was.
+        checks["pack_no_forbidden_claims"] = False
+        add_reason(reasons, reason_codes, "invalid_approval_hold", INVALID_APPROVAL_HOLD)
 
     if decision_profile == "paid_rail":
         checks["budget_state_matches_primary_receipt"] = (
