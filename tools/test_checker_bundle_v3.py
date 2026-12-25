@@ -18,6 +18,7 @@ import unittest
 
 import test_checker_bundle_v2 as v2
 import test_checker_contradictions as contradictions
+import test_held_receipt_names as names
 import test_order_controls_receipts as controls
 import test_paid_rail as paid
 import test_reader_compatibility as matrix
@@ -200,6 +201,33 @@ class CheckerBundleV3(unittest.TestCase):
                                  (1, ['invalid_approval_hold'], True))
                 code, result = self.check_record(NEW, [pack])
                 self.assertEqual((code, result['status']), (1, 'invalid'))
+
+    def test_a_held_receipt_is_a_closed_list_alone_and_in_a_record(self):
+        everything = self.b.base(names.whole_hold(self.f, names.SOUND_SHAPES['everything']), 10)
+        honest = held_pack(self.f, everything)
+        self.assertEqual((self.check_pack(NEW, honest)[0], self.check_record(NEW, [honest])[0]), (0, 0))
+        for name in names.CLAIMS:
+            for part, pack in (('signed', held_pack(self.f, {**everything, name: '12.01'})),
+                               ('outer', contradictions.with_outer(honest, name, '12.01'))):
+                with self.subTest(name=name, part=part):
+                    code, result = self.check_pack(NEW, pack)
+                    self.assertEqual((code, result['reason_codes'], result['checks']['signature_valid']), (1, ['invalid_approval_hold'], True))
+                    code, result = self.check_record(NEW, [pack])
+                    self.assertEqual((code, result['status']), (1, 'invalid'))
+
+    def test_dollar_limits_without_a_balance_are_accepted(self):
+        for name, change in names.WRITTEN.items():
+            with self.subTest(form=name):
+                pack = self.b.allowed(10, **change)
+                self.assertEqual((self.check_pack(NEW, pack)[0], self.check_record(NEW, [pack])[0]), (0, 0))
+        self.assertEqual(self.check_pack(NEW, self.b.allowed(20, **names.CHANGED['extra name remaining']))[0], 1)
+
+    def test_values_of_the_wrong_type_are_answered(self):
+        packs = [self.b.allowed(10)]
+        for value in ([], {}):
+            text = records.text(packs, dict(self.b.manifest(packs), key_hash=value))
+            code, result = self.run_checker(NEW, 'verify_receipt_record.py', text)  # Fails on a traceback.
+            self.assertEqual((code, result['status']), (1, 'invalid'))
 
     def test_every_compatibility_vector_gets_the_whole_answer_of_the_tools_reader(self):
         options = dict(jwks=self.goldens['jwks'], require_trusted_issuer=True, now=self.goldens['now'])

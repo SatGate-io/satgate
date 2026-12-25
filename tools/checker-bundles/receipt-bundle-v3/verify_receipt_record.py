@@ -209,6 +209,14 @@ def primary_receipt(pack: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def names_are_plain(pack: dict[str, Any], receipt: dict[str, Any]) -> bool:
+    """False if a value this checker compares between receipts is a list or an object."""
+    metadata = receipt.get("metadata") if isinstance(receipt.get("metadata"), dict) else {}
+    values = [pack.get("evidence_pack_id"), metadata.get("request_id")]
+    values += [receipt.get(k) for k in ("receipt_id", "evidence_pack_id", "route_or_tool", "rate_limit_window_start", "denial_code")]
+    return not any(isinstance(value, (dict, list)) for value in values)
+
+
 def authority_hashes(receipt: dict[str, Any]) -> set[str]:
     authority = receipt.get("authority") if isinstance(receipt.get("authority"), dict) else {}
     found = {authority[k] for k in KEY_HASH_FIELDS if isinstance(authority.get(k), str)}
@@ -297,6 +305,9 @@ def verify_record(
         p.check("receipts_trusted_issuer", verdict.get("trusted_issuer_valid", False))
         if not verdict.get("valid"):
             p.problem("receipts_verified", "receipt_invalid", "the pack does not verify: " + ", ".join(verdict.get("reason_codes", [])), number)
+            continue
+        if not names_are_plain(pack, primary_receipt(pack)):
+            p.problem("receipts_verified", "receipt_invalid", "the pack does not verify: invalid_receipt_schema", number)
             continue
         receipts.append((number, pack, primary_receipt(pack)))
 
@@ -393,8 +404,9 @@ def verify_record(
 
     # One key.
     p.check("one_key")
+    key_hash = manifest.get("key_hash")
     for number, _, receipt in receipts:
-        if manifest.get("key_hash") not in authority_hashes(receipt):
+        if not isinstance(key_hash, str) or key_hash not in authority_hashes(receipt):
             p.problem("one_key", "key_hash_mismatch", "the receipt does not name the manifest's key_hash", number)
 
     # Refusal windows and gap receipts.
