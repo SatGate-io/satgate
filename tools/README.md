@@ -29,28 +29,25 @@ The verifier checks RFC 8785/JCS receipt canonicalization, `receipt_hash`, Ed255
 
 ### Versioned checker bundle
 
-Minimum bundle for unavailable-check refusal receipts: `unavailable-check-v1`.
-It supports `denied` / `tool_price_unavailable`, `tool_controls_unavailable`,
-`budget_backend_error`, and `pending_capacity_exhausted`, with the exact verified-key,
-no-evaluated-budget profile in `VERIFIER-CONTRACT.md`. Checkers older than this
-release reject them even with valid signatures. New readers still check old receipts.
+Use `receipt-bundle-v3`. It accepts `held` receipts, which SatGate signs when an order waits for the
+owner's approval. The older `unavailable-check-v1` calls a record with a `held` receipt invalid, even
+when its signatures are good.
 
 The record script imports its sibling `verify_evidence_pack.py`: download both,
 requirements and contract as one version, not an isolated record script. The
-versioned directory is `tools/checker-bundles/unavailable-check-v1/`, tagged
-`checker-unavailable-check-v1` at commit
-`40b22c58e6c62d4c4def1aa487035fcd52da73e5`. Pin that full commit. Do not use
+versioned directory is `tools/checker-bundles/receipt-bundle-v3/` at commit
+`759357df021db6af1a03a67acb321cc22de26b77`. Pin that full commit. Do not use
 mutable `main` as an audit pin or trust a version/link supplied by the record itself.
 
 Download from that immutable commit, then verify the hash list obtained from the
 same trusted source before installing dependencies or executing code:
 
 ```bash
-REF=40b22c58e6c62d4c4def1aa487035fcd52da73e5
-mkdir -p unavailable-check-v1
-cd unavailable-check-v1
-BASE="https://raw.githubusercontent.com/SatGate-io/satgate/$REF/tools/checker-bundles/unavailable-check-v1"
-for FILE in verify_receipt_record.py verify_evidence_pack.py requirements-verify-evidence-pack.txt VERIFIER-CONTRACT.md SHA256SUMS; do
+REF=759357df021db6af1a03a67acb321cc22de26b77
+mkdir -p receipt-bundle-v3
+cd receipt-bundle-v3
+BASE="https://raw.githubusercontent.com/SatGate-io/satgate/$REF/tools/checker-bundles/receipt-bundle-v3"
+for FILE in verify_receipt_record.py verify_evidence_pack.py receipt_bundle_v2.py receipt_decision_v2.py receipt_observation_v2.py requirements-verify-evidence-pack.txt VERIFIER-CONTRACT.md RECEIPT-V2-CONTRACT.md SHA256SUMS; do
   curl -fsS "$BASE/$FILE" -o "$FILE" || exit 1
 done
 shasum -a 256 -c SHA256SUMS || exit 1
