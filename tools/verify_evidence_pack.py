@@ -83,6 +83,11 @@ CRYPTO_MISSING_MESSAGE = (
     "Install it with: pip install 'cryptography>=42'"
 )
 DEFAULT_CLOCK_SKEW_SECONDS = 300
+SATGATE_ISSUER_ORIGINS = frozenset({
+    "https://api.satgate.io",
+    "https://satgate-mcp-saas.fly.dev",
+    "https://mcp.satgate.io",
+})
 
 RFC8785_MISSING_MESSAGE = "Signatures could not be checked because the Python package 'rfc8785' is not installed. Install it with: pip install rfc8785"
 
@@ -232,6 +237,9 @@ def issuer_jwks_url(issuer: str, reasons: list[str], reason_codes: list[str]) ->
         add_reason(reasons, reason_codes, "invalid_issuer", "receipt.issuer must not target private, loopback, link-local, multicast, or reserved IP space")
         return None
     origin = f"https://{parsed.hostname}"
+    if origin not in SATGATE_ISSUER_ORIGINS or parsed.username is not None or parsed.password is not None or "#" in issuer:
+        add_reason(reasons, reason_codes, "issuer_not_satgate", "receipt.issuer is not a SatGate address; to trust another issuer, pass its keys with --jwks-url or --jwks-file")
+        return None
     return origin + "/.well-known/jwks.json"
 
 
@@ -1276,13 +1284,15 @@ def _verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, requi
         add_reason(reasons, reason_codes, "missing_receipts", "pack.receipts must contain one or more receipt objects")
         receipts = []
 
-    if require_trusted_issuer and discover_jwks and jwks is None and receipts and isinstance(receipts[0], dict):
-        issuer_value = receipts[0].get("issuer")
-        if isinstance(issuer_value, str):
-            discovered = issuer_jwks_url(issuer_value, reasons, reason_codes)
-            if discovered:
-                jwks_source = discovered
-                jwks = load_jwks(discovered)
+    if require_trusted_issuer and discover_jwks and jwks is None and receipts:
+        discovered_urls = [
+            issuer_jwks_url(receipt["issuer"], reasons, reason_codes)
+            if isinstance(receipt.get("issuer"), str) else None
+            for receipt in receipts
+        ]
+        if all(discovered_urls):
+            jwks_source = discovered_urls[0]
+            jwks = load_jwks(jwks_source, issuer_discovery=True)
 
     if require_trusted_issuer and jwks_source and receipts and isinstance(receipts[0], dict):
         issuer_value = receipts[0].get("issuer")
@@ -1471,12 +1481,25 @@ def loads_once(text: str) -> Any:
     return json.loads(text, object_pairs_hook=refuse_repeated_names)
 
 
-def load_jwks(source: str) -> dict[str, Any]:
+class IssuerJWKSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # The first request uses a canonical hostname. Keep every hop on it,
+        # even when another SatGate origin would also be eligible for discovery.
+        host = urllib.parse.urlsplit(req.full_url).hostname
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.netloc.lower() not in {host, f"{host}:443"}:
+            return None  # urllib treats a refused redirect as an HTTP error.
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def load_jwks(source: str, *, issuer_discovery: bool = False) -> dict[str, Any]:
     if source.startswith("https://"):
         validate_explicit_jwks_url(source)
         req = urllib.request.Request(source, headers={"Accept": "application/json", "User-Agent": "satgate-evidence-pack-verifier/1"})
+        open_url = (urllib.request.build_opener(IssuerJWKSRedirectHandler()).open
+                    if issuer_discovery else urllib.request.urlopen)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with open_url(req, timeout=10) as resp:
                 if resp.status != 200:
                     raise VerificationError(f"JWKS fetch returned HTTP {resp.status}")
                 text = resp.read().decode("utf-8")
