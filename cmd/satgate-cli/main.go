@@ -316,7 +316,7 @@ func cmdMint() {
 
 	body, _ := io.ReadAll(exchangeResp.Body)
 	if exchangeResp.StatusCode != 200 {
-		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, withoutSecrets(body, jwt, cfg.APIKey))
+		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, withoutSecrets(exchangeResp, body, jwt))
 		os.Exit(1)
 	}
 
@@ -384,12 +384,12 @@ func cmdTokenValidate() {
 
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(respBody, token, cfg.APIKey))
+		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(resp, respBody, token))
 		os.Exit(1)
 	}
 
 	var result map[string]interface{}
-	json.Unmarshal([]byte(withoutSecrets(respBody, token, cfg.APIKey)), &result)
+	json.Unmarshal([]byte(withoutSecrets(resp, respBody, token)), &result)
 
 	fmt.Println("✅ Valid token")
 	if valid, ok := result["valid"].(bool); ok && valid {
@@ -731,7 +731,7 @@ func cmdEvidencePack() {
 
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)
-		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(body, cfg.APIKey, os.Getenv("SATGATE_ADMIN_TOKEN")))
+		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(resp, body))
 		os.Exit(1)
 	}
 

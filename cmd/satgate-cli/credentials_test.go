@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,7 +104,7 @@ func TestValidateNeverPrintsWhatTheServerSendsBack(t *testing.T) {
 }
 
 func TestFailedCommandsPrintNoCredential(t *testing.T) {
-	const admin = "admin_Zm9v-secret"
+	const admin, user, password = "admin_Zm9v-secret", "gate-user", "pa/ss word+1"
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -109,25 +112,62 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 		{"proof", []string{"proof", "export"}},
 		{"agent-get", []string{"agent", "pack", "one"}},
 		{"agent-post", []string{"agent", "policy", "--json", "{}"}},
+		{"validate", []string{"token", "validate", "sample-token-value"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("X-Admin-Token") != admin {
-					t.Error("the admin token did not reach the server")
+		for _, inAddress := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/%t", tc.name, inAddress), func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					name, word, ok := r.BasicAuth()
+					if ok != inAddress || ok && (name != user || word != password) {
+						t.Error("the address's user name and password did not reach the server")
+					}
+					w.WriteHeader(http.StatusForbidden)
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": "refused", "seen": []string{
+						r.Header.Get("X-Admin-Token"), r.Header.Get("Authorization"), strings.TrimPrefix(r.Header.Get("Authorization"), "Basic "),
+						"user " + name, "word " + word, url.QueryEscape(word), url.PathEscape(word),
+					}})
+				}))
+				defer server.Close()
+				address := server.URL
+				if inAddress {
+					address = strings.Replace(address, "http://", "http://"+url.UserPassword(user, password).String()+"@", 1)
 				}
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "refused", "seen": r.Header.Get("X-Admin-Token")})
-			}))
-			defer server.Close()
-			out, err := runCLI(t, server.URL, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + server.URL}, tc.args...)
-			if err == nil || !strings.Contains(string(out), `{"error":"refused","seen":"[removed]"}`) || strings.Contains(string(out), admin) {
-				t.Fatalf("%v\n%s", err, out)
-			}
-		})
+				out, err := runCLI(t, address, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + address}, tc.args...)
+				if err == nil || !strings.Contains(string(out), `"error":"refused"`) {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				basic := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
+				for _, secret := range []string{admin, user, password, strings.TrimRight(basic, "="), url.QueryEscape(password), url.PathEscape(password)} {
+					if strings.Contains(string(out), secret) {
+						t.Fatal("the output holds a credential")
+					}
+				}
+			})
+		}
 	}
 	// The mint command talks to a fixed address first, so only its text is checked.
-	if got := withoutSecrets([]byte(`{"error":"bad header.payload.sig"}`), "header.payload.sig", ""); got != `{"error":"[removed]"}` {
+	if got := withoutSecrets(&http.Response{}, []byte(`{"error":"bad header.payload.sig"}`), "header.payload.sig", ""); got != `{"error":"[removed]"}` {
 		t.Fatal(got)
+	}
+}
+
+// A redirect can change which credentials the last request carries.
+func TestCredentialsOfEveryRedirectAreRemoved(t *testing.T) {
+	var target string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/end" {
+			http.Redirect(w, r, target+"/end", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"seen":"first-word"}`)
+	}))
+	defer server.Close()
+	target = server.URL
+	address := strings.Replace(server.URL, "http://", "http://name:first-word@", 1)
+	out, err := runCLI(t, "", []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + address}, "agent", "pack", "one")
+	if err == nil || strings.TrimSpace(string(out)) != `{"seen":"[removed]"}` {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 

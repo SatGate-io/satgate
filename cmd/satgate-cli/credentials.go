@@ -28,10 +28,36 @@ func readTokenFile(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// sentCredentials lists what the request behind an answer carried to prove who
+// sent it, in its headers and in its address, for each redirect it followed.
+func sentCredentials(resp *http.Response) []string {
+	var sent []string
+	for resp != nil && resp.Request != nil {
+		req := resp.Request
+		for _, name := range []string{"Authorization", "X-Admin-Token", "Cookie"} {
+			for _, value := range req.Header.Values(name) {
+				sent = append(sent, value)
+				if _, credential, ok := strings.Cut(value, " "); ok {
+					sent = append(sent, strings.TrimSpace(credential))
+				}
+			}
+		}
+		if req.URL != nil && req.URL.User != nil {
+			name := req.URL.User.Username()
+			password, _ := req.URL.User.Password()
+			sent = append(sent, name, password, base64.StdEncoding.EncodeToString([]byte(name+":"+password)))
+		}
+		resp = req.Response
+	}
+	return sent
+}
+
 // withoutSecrets returns a server's JSON answer as text that can be printed:
-// a name or a text in it that holds one of the secrets is replaced. An answer
-// that is not JSON gives "".
-func withoutSecrets(body []byte, secrets ...string) string {
+// a name or a text in it that holds a credential the request carried, or one
+// of the given secrets from its body, is replaced. An answer that is not JSON
+// gives "".
+func withoutSecrets(resp *http.Response, body []byte, inBody ...string) string {
+	secrets := append(sentCredentials(resp), inBody...)
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var answer any
