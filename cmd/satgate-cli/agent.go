@@ -130,7 +130,9 @@ func agentVerify(args []string) {
 	if jwks := os.Getenv("SATGATE_JWKS"); jwks != "" {
 		cmdArgs = append(cmdArgs, "--jwks-file", jwks, "--require-trusted-issuer")
 	}
-	out, err := exec.Command("python3", cmdArgs...).CombinedOutput()
+	cmd := exec.Command("python3", cmdArgs...)
+	cmd.Env = withoutTokenEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	fmt.Print(string(out))
 	if err != nil {
 		os.Exit(1)

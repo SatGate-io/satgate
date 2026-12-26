@@ -355,11 +355,20 @@ func cmdMint() {
 func cmdTokenValidate() {
 	cfg := mustLoadConfig()
 
-	if len(os.Args) < 4 {
+	token := ""
+	if len(os.Args) >= 4 {
+		token = os.Args[3]
+		if token == "--token-file" {
+			token = ""
+			if len(os.Args) == 5 {
+				token = readTokenFile(os.Args[4])
+			}
+		}
+	}
+	if token == "" {
 		fmt.Println("Usage: satgate-cli token validate <macaroon>")
 		os.Exit(1)
 	}
-	token := os.Args[3]
 
 	payload := map[string]string{"token": token}
 	body, _ := json.Marshal(payload)
@@ -391,6 +400,9 @@ func cmdTokenValidate() {
 
 func cmdWrap() {
 	token := ""
+	fromFile := false
+	passToken := false
+	authenticateProxy := false
 	gateway := ""
 	var childArgs []string
 	dashDash := false
@@ -405,8 +417,20 @@ func cmdWrap() {
 		case "--token", "-t":
 			if i+1 < len(os.Args) {
 				token = os.Args[i+1]
+				fromFile = false
 				i++
 			}
+		case "--token-file":
+			fromFile = true
+			token = ""
+			if i+1 < len(os.Args) && os.Args[i+1] != "--" {
+				token = readTokenFile(os.Args[i+1])
+				i++
+			}
+		case "--pass-token":
+			passToken = true
+		case "--proxy-auth":
+			authenticateProxy = true
 		case "--gateway", "-g":
 			if i+1 < len(os.Args) {
 				gateway = os.Args[i+1]
@@ -425,7 +449,7 @@ func cmdWrap() {
 	}
 
 	// Try to get token from env if not provided
-	if token == "" {
+	if token == "" && !fromFile {
 		token = os.Getenv("SATGATE_TOKEN")
 	}
 	if token == "" {
@@ -453,6 +477,12 @@ func cmdWrap() {
 		token:   token,
 		gateway: gateway,
 	}
+	childProxyURL, err := proxyHandler.childURL(proxyAddr, authenticateProxy)
+	if err != nil {
+		listener.Close()
+		fmt.Printf("❌ Failed to start proxy: %v\n", err)
+		os.Exit(1)
+	}
 
 	server := &http.Server{Handler: proxyHandler}
 	go server.Serve(listener)
@@ -463,7 +493,6 @@ func cmdWrap() {
 	if gateway != "" {
 		fmt.Printf("   Gateway: %s\n", gateway)
 	}
-	fmt.Printf("   Token:   %s...\n", truncate(token, 20))
 	fmt.Printf("   Running: %s\n", strings.Join(childArgs, " "))
 	fmt.Println()
 
@@ -472,13 +501,15 @@ func cmdWrap() {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-	cmd.Env = append(os.Environ(),
-		"HTTP_PROXY="+proxyURL,
-		"HTTPS_PROXY="+proxyURL,
-		"http_proxy="+proxyURL,
-		"https_proxy="+proxyURL,
-		"SATGATE_TOKEN="+token,
+	cmd.Env = append(withoutTokenEnv(os.Environ()),
+		"HTTP_PROXY="+childProxyURL,
+		"HTTPS_PROXY="+childProxyURL,
+		"http_proxy="+childProxyURL,
+		"https_proxy="+childProxyURL,
 	)
+	if passToken {
+		cmd.Env = append(cmd.Env, "SATGATE_TOKEN="+token)
+	}
 
 	// Forward signals to child
 	sigCh := make(chan os.Signal, 1)
@@ -505,11 +536,15 @@ func cmdWrap() {
 // wrapProxy is an HTTP proxy that injects SatGate tokens into requests.
 // If a gateway URL is set, it rewrites requests to route through the gateway.
 type wrapProxy struct {
-	token   string
-	gateway string
+	token     string
+	gateway   string
+	proxyAuth string
 }
 
 func (p *wrapProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !p.checkProxyAuth(w, r) {
+		return
+	}
 	// Handle CONNECT (HTTPS tunneling)
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
