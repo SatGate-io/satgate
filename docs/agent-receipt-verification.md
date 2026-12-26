@@ -28,10 +28,16 @@ For `"state": "recorded"` the checker runs these checks, all with local data and
 - Neither the note nor the link may be dated more than five minutes after the time of the check, and the link may not be older than the receipt.
 - `opening_commitment` must equal the SHA-256 digest of the canonical opening, and `facts_sha256` must equal the digest of the opening's salt and facts.
 - The facts the venue reported are read again from the venue's reply bytes (`result_b64`) with a closed parser and must equal the reported facts in the opening. The requested terms must fit the closed grammar and the reply.
+  - Opening layout selection: exact (`schema_version`, `parser_version`) pair only
+    - `satgate.kalshi_placement_opening.v1` / `kalshi-create-v2-mcp.v1`: required scope exchange index; no averages
+    - `satgate.kalshi_placement_opening.v2` / `kalshi-create-v2-mcp.v2`: scope `exchange_index` and `facts.requested.requested_exchange_index` either both absent (no exchange named, not `0`) or both equal integers in `0..1000`
+  - Layout 2 reply members: `average_fill_price` and `average_fee_paid`, both or neither, only with positive `fill_count`, each a string matching `0\.[0-9]{1,6}|1\.0{1,6}`; no other new reply members
+  - Layout 2 reported facts: `average_fill_price_usd` and `average_fee_paid_usd`, exact reply strings in USD per contract
+  - Agent receipt answer size: at most 4 MiB, including on stdin
 
 For `"state": "no_proof_held"` the checker checks nothing more about the order and says that this answer includes no order proof. The state is not signed: it is what the answer says, and the checker cannot verify it. It does not show whether an order was placed. An order can be placed and its reply lost, so an agent must not place an order again because of this state. With `--require-order`, a recorded proof and the signed link are accepted in place of `private_order_receipts`, and `no_proof_held` is refused. Answers without this member get the same result and the same output as before.
 
-When the proof is recorded, the output names the order and what the venue reported: `kalshi_order` (venue order id, market, side, price in USD, count) and `kalshi_reported_at_placement` (filled count, remaining count and the venue's timestamp at the time of placement). It also says `"kalshi_requested_terms_rest_on": "issuer_signature"` and `"kalshi_placement_is_fill": false`.
+When the proof is recorded, the output names the order and what the venue reported: `kalshi_order` (venue order id, market, side, price in USD, count, and `requested_exchange_index` when present in layout 2) and `kalshi_reported_at_placement` (filled count, remaining count, the venue's timestamp at the time of placement, and `average_fill_price_usd` and `average_fee_paid_usd` when present in layout 2). It also says `"kalshi_requested_terms_rest_on": "issuer_signature"` and `"kalshi_placement_is_fill": false`.
 
 What this does not show:
 

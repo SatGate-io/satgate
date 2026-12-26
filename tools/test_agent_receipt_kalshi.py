@@ -407,6 +407,136 @@ class RecordedProof(KalshiVectorTests):
         self.assertFalse(self.check(parent)["valid"])
 
 
+class SecondLayout(KalshiVectorTests):
+    V1 = ("satgate.kalshi_placement_opening.v1", "kalshi-create-v2-mcp.v1")
+    V2 = ("satgate.kalshi_placement_opening.v2", "kalshi-create-v2-mcp.v2")
+
+    def vector(self, *, pair=V2, scope_index=0, requested_index=0, reply_fields=None, reported_fields=None,
+               fill="1.00", transform_reply=lambda raw: raw, edit=None):
+        remaining = "0.00" if fill == "2.00" else "1.00"
+
+        def set_opening(ctx):
+            opening = ctx["opening"]
+            opening["schema_version"], opening["parser_version"] = pair
+            scope = opening["dispatch"]["scope"]
+            scope["account"] = "fixture-account"
+            requested = opening["facts"]["requested"]
+            for record, field, index in ((scope, "exchange_index", scope_index),
+                                         (requested, "requested_exchange_index", requested_index)):
+                if index is ...:
+                    del record[field]
+                else:
+                    record[field] = index
+            fields = reply_fields or {}
+            raw = reply_bytes("fixture-venue-order", fill, remaining, extra=fields)
+            opening["result_b64"] = b64url(transform_reply(raw))
+            report = {name + "_usd": fields[name] for name in ("average_fill_price", "average_fee_paid")
+                      if name in fields}
+            opening["facts"]["reported"].update(report if reported_fields is None else reported_fields)
+            if edit is not None:
+                edit(ctx)
+        return self.make(edit=set_opening, fill=fill, remaining=remaining)
+
+    def test_exact_layout_pairs_even_for_legacy_content(self):
+        self.assertTrue(self.check(self.vector(pair=self.V1, requested_index=...))["valid"])
+        self.assertTrue(self.check(self.vector(pair=self.V2))["valid"])
+        for pair in ((self.V2[0], self.V1[1]), (self.V1[0], self.V2[1]), (self.V2[0], "other"),
+                     ("other", self.V2[1]), ("other", "other")):
+            with self.subTest(pair=pair):
+                self.refused(self.vector(pair=pair), "invalid_kalshi_opening")
+
+    def test_exchange_member_presence_and_value(self):
+        for index in (..., 0, 7, 1000):
+            with self.subTest(index=index):
+                baseline = self.check(self.vector(pair=self.V1), strict=True)
+                verdict = self.check(self.vector(scope_index=index, requested_index=index), strict=True)
+                if index is not ...:
+                    baseline["kalshi_order"]["requested_exchange_index"] = index
+                self.assertEqual(verdict, baseline)
+        for scope_index, requested_index in ((..., 0), (0, ...), (7, ...), (0, 7), (7, 0), (..., None),
+                                             (None, None), (False, 0), (0, False), (7.0, 7), (7, 7.0),
+                                             (-1, 0), (1001, 1001), ("0", "0")):
+            with self.subTest(scope=scope_index, requested=requested_index):
+                self.refused(self.vector(scope_index=scope_index, requested_index=requested_index),
+                             "invalid_kalshi_opening")
+        self.refused(self.vector(pair=self.V1, scope_index=..., requested_index=...), "invalid_kalshi_opening")
+
+    def test_averages_are_optional_exact_strings_even_when_no_exchange_was_named(self):
+        for price, fee, fill, index in (("0.5600", "0.0000", "2.00", 0), ("1.000000", "0.0", "1.00", ...),
+                                         ("0.000001", "1.0", "0.01", 1000)):
+            with self.subTest(price=price, fee=fee, fill=fill, index=index):
+                fields = dict(average_fill_price=price, average_fee_paid=fee)
+                baseline = self.check(self.vector(fill=fill, scope_index=index, requested_index=index), strict=True)
+                baseline["kalshi_reported_at_placement"].update(average_fill_price_usd=price, average_fee_paid_usd=fee)
+                self.assertEqual(self.check(self.vector(fill=fill, scope_index=index, requested_index=index,
+                                                        reply_fields=fields), strict=True), baseline)
+
+    def test_averages_require_both_reply_members_and_a_positive_fill(self):
+        both = dict(average_fill_price="0.5600", average_fee_paid="0.0120")
+        for fields, fill, pair in ((both, "0.00", self.V2), (both, "1.00", self.V1),
+                                    (dict(both, extra=0), "1.00", self.V2), (dict(extra=0), "1.00", self.V2),
+                                    (dict(average_fill_price="0.5600"), "1.00", self.V2),
+                                    (dict(average_fee_paid="0.0120"), "1.00", self.V2)):
+            with self.subTest(fields=fields, fill=fill, pair=pair):
+                self.refused(self.vector(pair=pair, reply_fields=fields, fill=fill), "kalshi_facts_mismatch")
+        for name in both:
+            for bad in (None, 0, 0.5, True, [], {}, "0", "1", "0.", ".5", "00.5", "0.1234567",
+                        "1.0000000", "1.000001", "2.0", "+0.5", "-0.5", "5e-1", "0.5 ", "0.5\n", "0.５"):
+                with self.subTest(name=name, bad=bad):
+                    self.refused(self.vector(reply_fields=dict(both, **{name: bad})), "kalshi_facts_mismatch")
+
+    def test_averages_are_reprojected_and_duplicate_names_are_refused(self):
+        both = dict(average_fill_price="0.5600", average_fee_paid="0.0120")
+        for reply, reported in ((both, dict(average_fill_price_usd="0.56", average_fee_paid_usd="0.0120")),
+                                (both, dict(average_fill_price_usd="0.5600")), (both, {}),
+                                ({}, dict(average_fill_price_usd="0.5600", average_fee_paid_usd="0.0120"))):
+            with self.subTest(reply=reply, reported=reported):
+                self.refused(self.vector(reply_fields=reply, reported_fields=reported), "kalshi_facts_mismatch")
+        for name in ("average_fill_price", "AVERAGE_FILL_PRICE"):
+            def duplicate(raw):
+                outer = json.loads(raw)
+                outer["content"][0]["text"] = '{"' + name + '":"0.5600",' + outer["content"][0]["text"][1:]
+                return json.dumps(outer).encode()
+            with self.subTest(name=name):
+                self.refused(self.vector(reply_fields=both, transform_reply=duplicate), "kalshi_facts_mismatch")
+
+    def test_link_and_unsigned_envelope_rules_still_apply(self):
+        self.refused(self.vector(edit=lambda ctx: ctx["link"].update(issued_at="2026-01-02T00:05:01Z")),
+                     "kalshi_parent_mismatch")
+        answer = self.vector()
+        self.refused(dict(jsonrpc="2.0", result=answer, error={}), "invalid_input")
+        answer["kalshi_order_proof"] = dict(state="no_proof_held")
+        verdict = self.check(answer)
+        self.assertIs(verdict["kalshi_order_proof_verified"], False)
+        self.assertNotIn("kalshi_order", verdict)
+        self.assertNotIn("kalshi_reported_at_placement", verdict)
+
+    def test_both_clis_bound_the_answer_read_in_bytes(self):
+        both = dict(average_fill_price="0.5600", average_fee_paid="0.0120")
+        raw = json.dumps(self.vector(reply_fields=both), ensure_ascii=False).encode()
+        # Non-ASCII in unsigned envelope text distinguishes a byte limit from a character limit.
+        raw = b'{"structuredContent":' + raw + b',"content":[{"type":"text","text":"\xc3\xa9"}]}'
+        at_limit = raw.ljust(4 * 1024 * 1024, b" ")
+        with tempfile.TemporaryDirectory() as tmp:
+            source, jwks = Path(tmp) / "answer.json", Path(tmp) / "jwks.json"
+            jwks.write_text(json.dumps(self.fixture.jwks))
+            for cli, flags in (("demo/verify_evidence_pack.py", ["--agent-receipt"]), ("tools/verify_agent_receipt.py", [])):
+                for from_stdin in (False, True):
+                    for payload, code in ((at_limit, 0), (at_limit + b" ", 1)):
+                        with self.subTest(cli=cli, from_stdin=from_stdin, size=len(payload)):
+                            source.write_bytes(payload)
+                            args = [sys.executable, "-B", str(ROOT / cli), "-" if from_stdin else str(source),
+                                    *flags, "--now", NOW, "--require-order", "--jwks-file", str(jwks)]
+                            result = subprocess.run(args, input=payload if from_stdin else None, capture_output=True)
+                            self.assertEqual(result.returncode, code, (result.stdout, result.stderr))
+                            self.assertEqual(result.stderr, b"")
+                            out = json.loads(result.stdout)
+                            if code == 0:
+                                self.assertEqual(out, self.check(json.loads(raw), strict=True))
+                            else:
+                                self.assertEqual(out, dict(valid=False, reason_codes=["invalid_input"]))
+
+
 class NoProofHeld(KalshiVectorTests):
     def held_nothing(self, **kwargs):
         answer = self.make(**kwargs)

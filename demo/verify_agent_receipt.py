@@ -23,8 +23,8 @@ LINK_FIELDS = set(LINK_PROFILE) | set("""issuer issuer_kid issued_at receipt_id 
     v1_receipt_id v1_receipt_hash decision_receipt_id decision_receipt_hash decision_object_hash""".split())
 
 KALSHI_ROUTE = "mcp:tools/call:create_order_v2"
-KALSHI_PARSER = "kalshi-create-v2-mcp.v1"
-KALSHI_OPENING = "satgate.kalshi_placement_opening.v1"
+KALSHI_LAYOUT_V1 = ("satgate.kalshi_placement_opening.v1", "kalshi-create-v2-mcp.v1")
+KALSHI_LAYOUT_V2 = ("satgate.kalshi_placement_opening.v2", "kalshi-create-v2-mcp.v2")
 KALSHI_NOTE = dict(ORDER_PROFILE, schema_version="satgate.kalshi_placement_note.v1", record_type="private_note",
                    kind="kalshi_placement")
 KALSHI_NOTE_FIELDS = set(KALSHI_NOTE) | set("""issuer issuer_kid observed_at parents attempt_id request_id
@@ -37,8 +37,11 @@ KALSHI_ID = r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}"
 KALSHI_VENUE_ID = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}"
 KALSHI_TICKER = r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
 KALSHI_COUNT = r"(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?"
+KALSHI_AVERAGE = r"0\.[0-9]{1,6}|1\.0{1,6}"
+KALSHI_AVERAGES = ("average_fill_price", "average_fee_paid")
 KALSHI_MAX_SAFE = (1 << 53) - 1
 KALSHI_MAX_REPLY = 16 << 10
+MAX_ANSWER_BYTES = 4 << 20
 KALSHI_LIMITS = (
     "Market, side, price and count are the issuer's signed record of the request. The answer does not carry the "
     "request bytes, so they rest on the issuer's signature. The reported counts are the issuer's record of Kalshi's "
@@ -149,7 +152,7 @@ def kalshi_json(raw):
     return value
 
 
-def kalshi_requested(requested, scope):
+def kalshi_requested(requested, scope, layout_v2):
     decision.require(isinstance(requested, dict) and
                      {"book_side", "count_contracts", "limit_price_usd"} <= set(requested) <= KALSHI_REQUESTED)
     decision.require(requested["book_side"] in ("bid", "ask")
@@ -159,12 +162,14 @@ def kalshi_requested(requested, scope):
         decision.require(matches(requested["client_order_id"], KALSHI_VENUE_ID))
     if "requested_exchange_index" in requested:
         decision.require(integer(requested["requested_exchange_index"], 0, 1000)
-                         and requested["requested_exchange_index"] == scope["exchange_index"])
+                         and requested["requested_exchange_index"] == scope.get("exchange_index"))
+    elif layout_v2:
+        decision.require("exchange_index" not in scope)
     else:
         decision.require(scope["exchange_index"] == 0)
 
 
-def kalshi_reported(raw, requested):
+def kalshi_reported(raw, requested, layout_v2):
     """What the venue's own reply bytes say, by the closed parser of the gateway."""
     outer = kalshi_json(raw)
     decision.closed(outer, {"isError", "content"})
@@ -175,6 +180,9 @@ def kalshi_reported(raw, requested):
     decision.require(item["type"] == "text" and isinstance(item["text"], str))
     reply = kalshi_json(item["text"].encode("utf-8"))
     required = {"order_id", "fill_count", "remaining_count", "ts_ms"}
+    has_averages = layout_v2 and any(field in reply for field in KALSHI_AVERAGES)
+    if has_averages:
+        required.update(KALSHI_AVERAGES)
     decision.require(set(reply) in (required, required | {"client_order_id"}))
     order, fill, remain, ts = (reply[k] for k in ("order_id", "fill_count", "remaining_count", "ts_ms"))
     count = r"(?:0|[1-9][0-9]{0,9})\.[0-9]{2}"
@@ -187,6 +195,11 @@ def kalshi_reported(raw, requested):
         decision.require(matches(client, KALSHI_VENUE_ID) and client != order
                          and client == requested.get("client_order_id", client))
         facts["client_order_id"] = client
+    if has_averages:
+        decision.require(scaled(fill, 2) > 0)
+        for field in KALSHI_AVERAGES:
+            decision.require(matches(reply[field], KALSHI_AVERAGE))
+            facts[field + "_usd"] = reply[field]
     return facts
 
 
@@ -195,7 +208,9 @@ def kalshi_opening(note, opening, parent):
         raw = evidence.rfc8785.dumps(opening)
         decision.closed(opening, {"schema_version", "salt", "parser_version", "dispatch", "params_sha256",
                                   "result_b64", "facts"})
-        decision.require(opening["schema_version"] == KALSHI_OPENING and opening["parser_version"] == KALSHI_PARSER)
+        layout = (opening["schema_version"], opening["parser_version"])
+        decision.require(layout in (KALSHI_LAYOUT_V1, KALSHI_LAYOUT_V2))
+        layout_v2 = layout == KALSHI_LAYOUT_V2
     require(decision.digest(raw) == note["opening_commitment"], "kalshi_commitment_mismatch")
     with refusing("invalid_kalshi_opening"):
         decision.decode(opening["salt"], 32)
@@ -203,7 +218,8 @@ def kalshi_opening(note, opening, parent):
         dispatch = opening["dispatch"]
         decision.closed(dispatch, {"scope", "request_id", "attempt_id"})
         scope = dispatch["scope"]
-        decision.closed(scope, KALSHI_SCOPE)
+        has_exchange = not layout_v2 or "exchange_index" in scope
+        decision.closed(scope, KALSHI_SCOPE if has_exchange else KALSHI_SCOPE - {"exchange_index"})
         decision.require(dispatch["attempt_id"] == note["attempt_id"] and dispatch["request_id"] == note["request_id"])
         for field in ("tenant", "connection_row"):
             ident = uuid.UUID(scope[field])
@@ -212,17 +228,17 @@ def kalshi_opening(note, opening, parent):
                          and all(matches(scope[f], KALSHI_ID) for f in ("account", "creator", "service"))
                          and matches(scope["market"], KALSHI_TICKER) and not scope["market"].lower().startswith("kxmve")
                          and scope["site"] in ("demo", "live") and integer(scope["generation"], 1, KALSHI_MAX_SAFE)
-                         and integer(scope["exchange_index"], 0, 1000))
+                         and (not has_exchange or integer(scope["exchange_index"], 0, 1000)))
         decision.credential_free(scope)
         facts = opening["facts"]
         decision.closed(facts, {"requested", "reported"})
-        kalshi_requested(facts["requested"], scope)
+        kalshi_requested(facts["requested"], scope, layout_v2)
     with refusing("kalshi_facts_mismatch"):
-        reported = kalshi_reported(decision.decode(opening["result_b64"]), facts["requested"])
+        reported = kalshi_reported(decision.decode(opening["result_b64"]), facts["requested"], layout_v2)
         decision.require(evidence.rfc8785.dumps(reported) == evidence.rfc8785.dumps(facts["reported"]))
         digest = decision.digest(evidence.rfc8785.dumps(dict(salt=opening["salt"], facts=facts)))
     require(digest == note["facts_sha256"], "kalshi_facts_mismatch")
-    return scope, facts
+    return scope, facts, layout_v2
 
 
 def verify_kalshi(member, link, parent, jwks, now):
@@ -253,15 +269,19 @@ def verify_kalshi(member, link, parent, jwks, now):
                          and link["decision_receipt_hash"] == parents["decision_hash"]
                          and link["decision_object_hash"] == parents["decision_object_hash"]
                          and decision.timestamp(parent["issued_at"]) <= decision.timestamp(link["issued_at"]) <= latest)
-    scope, facts = kalshi_opening(note, opening, parent)
-    reported = facts["reported"]
+    scope, facts, layout_v2 = kalshi_opening(note, opening, parent)
+    requested, reported = facts["requested"], facts["reported"]
+    order = {"venue_order_id": reported["order_id"], "market": scope["market"], "side": requested["book_side"],
+             "price_usd": requested["limit_price_usd"], "count": requested["count_contracts"]}
+    at_placement = {"fill_count_contracts": reported["fill_count_contracts"],
+                    "remaining_count_contracts": reported["remaining_count_contracts"], "venue_ts_ms": reported["venue_ts_ms"]}
+    if layout_v2 and "requested_exchange_index" in requested:
+        order["requested_exchange_index"] = requested["requested_exchange_index"]
+    for field in ("average_fill_price_usd", "average_fee_paid_usd"):
+        if field in reported:
+            at_placement[field] = reported[field]
     return {"kalshi_order_proof_state": "recorded", "kalshi_order_proof_verified": True,
-            "kalshi_order": {"venue_order_id": reported["order_id"], "market": scope["market"],
-                             "side": facts["requested"]["book_side"], "price_usd": facts["requested"]["limit_price_usd"],
-                             "count": facts["requested"]["count_contracts"]},
-            "kalshi_reported_at_placement": {"fill_count_contracts": reported["fill_count_contracts"],
-                                             "remaining_count_contracts": reported["remaining_count_contracts"],
-                                             "venue_ts_ms": reported["venue_ts_ms"]},
+            "kalshi_order": order, "kalshi_reported_at_placement": at_placement,
             "kalshi_requested_terms_rest_on": "issuer_signature", "kalshi_placement_is_fill": False,
             "kalshi_order_limits": KALSHI_LIMITS}
 
@@ -330,7 +350,13 @@ def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, veri
 def cli_result(source, jwks_file, *, now=None, allow_mock=False, require_order=False, verify_pack=evidence.verify_pack):
     try:
         require(jwks_file and not any("://" in path for path in (source, jwks_file)), "local_files_required")
-        value = decision.strict_loads(sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8"))
+        if source == "-":
+            raw = sys.stdin.buffer.read(MAX_ANSWER_BYTES + 1)
+        else:
+            with Path(source).open("rb") as stream:
+                raw = stream.read(MAX_ANSWER_BYTES + 1)
+        require(len(raw) <= MAX_ANSWER_BYTES, "invalid_input")
+        value = decision.strict_loads(raw.decode("utf-8"))
         jwks = decision.strict_loads(Path(jwks_file).read_text(encoding="utf-8"))
         return verify(value, jwks, now=now, allow_mock=allow_mock, require_order=require_order, verify_pack=verify_pack)
     except (OSError, ValueError, OverflowError, RecursionError):
