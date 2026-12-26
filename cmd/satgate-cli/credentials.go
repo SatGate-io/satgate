@@ -45,7 +45,7 @@ func sentCredentials(resp *http.Response) []string {
 		if req.URL != nil && req.URL.User != nil {
 			name := req.URL.User.Username()
 			password, _ := req.URL.User.Password()
-			sent = append(sent, name, password, base64.StdEncoding.EncodeToString([]byte(name+":"+password)))
+			sent = append(sent, name, password) // net/http put both into Authorization, read above
 		}
 		resp = req.Response
 	}
