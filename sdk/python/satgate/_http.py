@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import requests
 from requests.auth import AuthBase
 
-from .exceptions import RedirectRefusedError
+from .exceptions import RedirectRefusedError, RequestUrlRefusedError
 
 
 def request_host(url: str) -> str:
@@ -75,20 +75,31 @@ def hide_url(exc: BaseException, url: str) -> BaseException:
     arguments, and of its ``__cause__`` and ``__context__``. The same
     exception object is returned, so its type and attributes are unchanged.
     """
-    pairs = _url_replacements(url)
-
-    def scrub(text: str) -> str:
-        for form, replacement in pairs:
-            text = text.replace(form, replacement)
-        return text
-
     seen = set()
     pending = [exc]
+    chain = []
+    urls = {url}
     while pending and len(seen) < 16:
         current = pending.pop()
         if not isinstance(current, BaseException) or id(current) in seen:
             continue
         seen.add(id(current))
+        chain.append(current)
+        prepared = getattr(current, "request", None)
+        if isinstance(prepared, requests.PreparedRequest) and prepared.url:
+            urls.add(prepared.url)
+        pending.extend(current.args)
+        pending.extend([current.__cause__, current.__context__, getattr(current, "reason", None)])
+
+    pairs = {pair for candidate in urls for pair in _url_replacements(candidate)}
+    replacements = sorted(pairs, key=lambda pair: (-len(pair[0]), pair))
+
+    def scrub(text: str) -> str:
+        for form, replacement in replacements:
+            text = text.replace(form, replacement)
+        return text
+
+    for current in chain:
         args = []
         changed = False
         for arg in current.args:
@@ -97,15 +108,12 @@ def hide_url(exc: BaseException, url: str) -> BaseException:
                 changed = changed or clean != arg
                 args.append(clean)
             else:
-                pending.append(arg)
                 args.append(arg)
         if changed:
             try:
                 current.args = tuple(args)
             except (AttributeError, TypeError):
                 pass
-        reason = getattr(current, "reason", None)
-        pending.extend([current.__cause__, current.__context__, reason])
     return exc
 
 
@@ -131,6 +139,15 @@ def send_without_redirects(
     the URL removed from its message (hide_url): the message names the
     URL's host and port, never its user information, path or query.
     """
+    try:
+        parts = urlsplit(url.lstrip())
+        parts.port  # Leave malformed URLs to requests.
+    except ValueError:
+        pass
+    else:
+        if parts.username or parts.password:
+            raise RequestUrlRefusedError(request_host(url), label=label)
+
     kwargs.pop("allow_redirects", None)
     sender = session.request if session is not None else requests.request
     try:
@@ -156,6 +173,12 @@ class _NoAuth(AuthBase):
         return r
 
 
+class _NoRedirectSession(requests.Session):
+    def get_redirect_target(self, resp):
+        # Session.send otherwise prepares Response.next and drains its body.
+        return None
+
+
 def send_without_credentials(
     method: str,
     url: str,
@@ -163,6 +186,7 @@ def send_without_credentials(
     verify: Union[bool, str] = True,
     timeout: Optional[float] = None,
     label: str = "host",
+    stream: bool = False,
 ) -> requests.Response:
     """Send one request that carries no credential, and never follow a redirect.
 
@@ -176,7 +200,7 @@ def send_without_credentials(
 
     A 3xx answer raises RedirectRefusedError as in send_without_redirects.
     """
-    with requests.Session() as fresh:
+    with _NoRedirectSession() as fresh:
         return send_without_redirects(
             method,
             url,
@@ -185,4 +209,5 @@ def send_without_credentials(
             verify=verify,
             timeout=timeout,
             auth=_NoAuth(),
+            stream=stream,
         )

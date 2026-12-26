@@ -21,6 +21,7 @@ from test_credential_redirects import _Server
 from satgate import SatGate, SatGateAgentClient, SatGateClient, SatGateError, _http
 from satgate._http import send_without_redirects
 from satgate.agent_client import AlbyWallet, LNDWallet
+from satgate.exceptions import RequestUrlRefusedError
 
 USER = "synthetic-user"
 PASSWORD = "synthetic-password"
@@ -41,9 +42,9 @@ def _closed_port() -> int:
 
 # Each shape gives (host part, kind): the host part is what follows the scheme.
 SHAPES = {
-    "refused, user info, path and query": (
+    "user info, path and query": (
         lambda: f"{USER}:{PASSWORD}@127.0.0.1:{_closed_port()}{CFG_PATH}?{CFG_QUERY}",
-        "refused",
+        "user-info",
     ),
     "refused, path and query": (
         lambda: f"127.0.0.1:{_closed_port()}{CFG_PATH}?{CFG_QUERY}",
@@ -135,6 +136,10 @@ def test_request_error_names_no_user_info_path_or_query(name, shape):
     hp = host_part()
     err = _raised(lambda: call(f"http://{hp}", hp))
     _assert_no_url_parts(err)
+    if kind == "user-info":
+        assert isinstance(err, RequestUrlRefusedError)
+        assert err.host == hp.split("@", 1)[1].split("/", 1)[0]
+        return
     if sdk_error:
         assert isinstance(err, SatGateError)
     else:
@@ -180,7 +185,7 @@ def test_lightning_payment_failure_names_no_part_of_the_lnd_url():
 
 
 def test_send_without_redirects_raises_the_same_exception_type_and_object():
-    hp = f"{USER}:{PASSWORD}@127.0.0.1:{_closed_port()}{CFG_PATH}?{CFG_QUERY}"
+    hp = f"127.0.0.1:{_closed_port()}{CFG_PATH}?{CFG_QUERY}"
     err = _raised(lambda: send_without_redirects("GET", f"http://{hp}", timeout=5))
     assert isinstance(err, requests.exceptions.ConnectionError)
     assert err.request is not None

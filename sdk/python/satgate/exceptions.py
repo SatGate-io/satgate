@@ -112,3 +112,9 @@ class RedirectRefusedError(SatGateError):
         self.status_code = status_code
         self.host = host
 
+
+class RequestUrlRefusedError(SatGateError):
+    def __init__(self, host: str, label: str = "host"):
+        super().__init__(f"{label} URL for {host} has a user name or password; no request was sent")
+        self.host = host
+

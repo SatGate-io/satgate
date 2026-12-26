@@ -751,16 +751,32 @@ class SatGateAgentClient:
         authentication (send_without_credentials). Only the session's
         ``verify`` setting is used. A 3xx answer raises RedirectRefusedError.
         """
-        resp = send_without_credentials(
+        with send_without_credentials(
             "GET",
             self.gateway_url.rstrip("/") + "/.well-known/satgate-agent-jwks.json",
             verify=self.session.verify,
             timeout=self.timeout,
             label="SatGate gateway",
-        )
-        if resp.status_code >= 400:
-            raise SatGateError(f"jwks failed: {resp.status_code} {resp.text}")
-        return resp.json()
+            stream=True,
+        ) as resp:
+            if resp.status_code >= 400:
+                raise SatGateError(f"jwks failed: {resp.status_code}")
+            media_type = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if media_type != "application/json" and not (
+                media_type.startswith("application/") and media_type.endswith("+json")
+            ):
+                raise SatGateError("JWKS response must be JSON")
+            limit = 1024 * 1024
+            body = resp.raw.read(limit + 1, decode_content=True)
+            if len(body) > limit:
+                raise SatGateError("JWKS response is too large")
+            try:
+                jwks = json.loads(body)
+            except (ValueError, RecursionError):
+                raise SatGateError("JWKS response must be a JSON object") from None
+            if not isinstance(jwks, dict):
+                raise SatGateError("JWKS response must be a JSON object")
+            return jwks
 
     def verify_pack(self, pack: dict, jwks: dict, require_trusted_issuer: bool = True,
                     opening: Optional[dict] = None, parent: Optional[dict] = None,

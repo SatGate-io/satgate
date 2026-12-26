@@ -74,6 +74,7 @@ from .exceptions import (
     TokenExpiredError,
     DelegationError,
     RedirectRefusedError,
+    RequestUrlRefusedError,
 )
 
 __version__ = "0.3.2"
@@ -127,4 +128,5 @@ __all__ = [
     "TokenExpiredError",
     "DelegationError",
     "RedirectRefusedError",
+    "RequestUrlRefusedError",
 ]
