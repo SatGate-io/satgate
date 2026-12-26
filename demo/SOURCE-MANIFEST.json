@@ -88,7 +88,7 @@
       "source_path": null,
       "source_blob": null,
       "mode": "new",
-      "sha256": "2de8cbc52498c07ebae0a67d4154ad80cfbcb100379ba54eb07b031cd119f20c"
+      "sha256": "b2b79b303411e754d045619b01228b47f63d656577ca94f2bdd900f366219ec0"
     },
     {
       "public_path": "demo/verify_evidence_pack.py",
