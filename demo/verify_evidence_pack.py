@@ -1934,7 +1934,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--result-opening-file", help="v2_result_opening_file")
     parser.add_argument("--private-bundle", action="store_true", help="v2_private_bundle")
     parser.add_argument("--agent-receipt", action="store_true", help="verify a local Cloud MCP receipt result; requires --jwks-file")
-    parser.add_argument("--require-order", action="store_true", help="with --agent-receipt, require both private order artifacts")
+    parser.add_argument("--require-order", action="store_true", help="with --agent-receipt, require a journal record or a recorded Kalshi order proof, and the signed link")
     args = parser.parse_args(argv)
     if args.require_order and not args.agent_receipt:
         parser.error("--require-order requires --agent-receipt")

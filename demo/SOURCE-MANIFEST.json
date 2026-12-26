@@ -88,14 +88,14 @@
       "source_path": null,
       "source_blob": null,
       "mode": "new",
-      "sha256": "4f99b731acad3939227be1fa5da7ae7e1a0007610d377b29275a65a00232bbe2"
+      "sha256": "2de8cbc52498c07ebae0a67d4154ad80cfbcb100379ba54eb07b031cd119f20c"
     },
     {
       "public_path": "demo/verify_evidence_pack.py",
       "source_path": "demo/verify_evidence_pack.py",
       "source_blob": "76fe89a681d7f15f06a8d941ebef33daabbb7ade",
       "mode": "adapted",
-      "sha256": "59f4aadfbcb04786d4f8476e3fda19e11be9eab791020c3c57cbb05501f389df"
+      "sha256": "db4952ffca1d5f6469cd560e375f1eb55f2e884b7ec188086b0c82da72658e48"
     },
     {
       "public_path": "demo/receipt_decision_v2.py",
