@@ -60,6 +60,5 @@ func (p *wrapProxy) checkProxyAuth(w http.ResponseWriter, r *http.Request) bool 
 			return false
 		}
 	}
-	r.Header.Del("Proxy-Authorization")
 	return true
 }
