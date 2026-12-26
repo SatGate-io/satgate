@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,25 +39,45 @@ var plainHeaders = map[string]bool{
 	"Referer": true, "User-Agent": true, "X-Satgate-Tenant": true, "X-Tenant-Id": true,
 }
 
-// printableAddress is a gateway address without the user name and password it
-// may hold.
+// printableAddress is a gateway address without what may be secret in it: the
+// user name and password, and a query.
 func printableAddress(address string) string {
 	u, err := url.Parse(address)
-	if err != nil {
+	if err != nil || u.Host == "" {
 		return "(address cannot be read)"
 	}
-	u.User = nil
-	return u.String()
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
 }
 
-// requestError keeps an address that cannot be read out of the message: Go
-// quotes it whole there, with its password.
-func requestError(err error) error {
-	var parse *url.Error
-	if errors.As(err, &parse) && parse.Op == "parse" {
-		return errors.New("the gateway address cannot be read")
+var errAddress = errors.New("the gateway address cannot be read")
+
+// send makes the request. Go's own error quotes the whole address, with the
+// user name in it, and may quote what a server sent. The error returned here
+// holds only the scheme and host that were configured and a reason that comes
+// from the network, not from the server.
+func send(client *http.Client, req *http.Request) (*http.Response, error) {
+	if req.URL.Host == "" {
+		return nil, errAddress
 	}
-	return err
+	resp, err := client.Do(req)
+	if err == nil {
+		return resp, nil
+	}
+	reason := errors.New("the request could not be completed")
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		var network net.Error
+		var certificate *tls.CertificateVerificationError
+		at, parseErr := url.Parse(failed.URL)
+		switch {
+		case parseErr != nil || at.Host != req.URL.Host:
+			reason = errors.New("the redirect could not be followed")
+		case errors.As(failed.Err, &network), errors.As(failed.Err, &certificate),
+			errors.Is(failed.Err, http.ErrSchemeMismatch), errors.Is(failed.Err, io.EOF):
+			reason = failed.Err
+		}
+	}
+	return nil, fmt.Errorf("%s %s://%s: %w", req.Method, req.URL.Scheme, req.URL.Host, reason)
 }
 
 // sentCredentials lists what the request behind an answer carried to prove who

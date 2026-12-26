@@ -48,11 +48,11 @@ func cmdAgent() {
 func agentGet(gateway, token, path string) {
 	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(gateway, "/")+path, nil)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, requestError(err))
+		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(http.DefaultClient, req)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -69,12 +69,12 @@ func agentGet(gateway, token, path string) {
 func agentPost(gateway, token, path string, body []byte) {
 	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(gateway, "/")+path, bytes.NewReader(body))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, requestError(err))
+		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(http.DefaultClient, req)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

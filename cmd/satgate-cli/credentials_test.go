@@ -206,6 +206,55 @@ func TestTheConfiguredAddressIsShownWithoutItsPassword(t *testing.T) {
 	}
 }
 
+// A request that gets no answer names the address it went to and nothing secret.
+func TestAFailedConnectionPrintsNoCredential(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	gone := strings.TrimPrefix(closed.URL, "http://")
+	closed.Close()
+	var location string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", location)
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	refused, redirect, unreadable := "http://"+gone+": dial tcp", "http://"+host+": the redirect could not be followed", "the gateway address cannot be read"
+	for _, tc := range []struct{ name, address, location, want string }{
+		{"password", "http://gate-user:pass-word@" + gone, "", refused},
+		{"token alone", "http://pass-word@" + gone, "", refused},
+		{"query", "http://" + gone + "/?key=pass-word&rest=", "", refused},
+		{"no scheme", "gate-user:pass-word@" + gone, "", unreadable},
+		{"redirect to a closed port", "http://pass-word@" + host, "http://" + gone + "/pass-word?key=pass-word", redirect},
+		{"redirect that cannot be read", "http://pass-word@" + host, "http://pass-word%zz@" + host, "http://" + host + ": the request could not be completed"},
+	} {
+		for _, args := range [][]string{{"status"}, {"proof", "export"}, {"agent", "pack", "one"}, {"agent", "policy", "--json", "{}"}, {"token", "validate", "sample-token-value"}} {
+			if args[0] == "proof" && tc.location != "" {
+				continue // the export follows no redirect
+			}
+			t.Run(tc.name+"/"+args[0]+" "+args[len(args)-1], func(t *testing.T) {
+				location = tc.location
+				out, err := runCLI(t, tc.address, []string{"SATGATE_ADMIN_TOKEN=admin-word", "SATGATE_GATEWAY=" + tc.address}, args...)
+				if err == nil || !strings.Contains(string(out), tc.want) {
+					t.Errorf("%v: %s", err, out)
+				}
+				for _, secret := range []string{"gate-user", "pass-word", "admin-word"} {
+					if strings.Contains(string(out), secret) {
+						t.Errorf("the output holds %s", secret)
+					}
+				}
+			})
+		}
+	}
+	for address, want := range map[string]string{
+		"https://gate-user:pass-word@gw.example/base?key=pass-word#pass-word": "https://gw.example/base",
+		"gate-user:pass-word@gw.example":                                      "(address cannot be read)",
+	} {
+		if got := printableAddress(address); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
 // A redirect can change which credentials the last request carries.
 func TestCredentialsOfEveryRedirectAreRemoved(t *testing.T) {
 	var target string

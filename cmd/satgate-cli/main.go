@@ -638,7 +638,7 @@ func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Respons
 
 	req, err := http.NewRequest(method, url, bodyReader)
 	if err != nil {
-		return nil, requestError(err)
+		return nil, errAddress
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -650,7 +650,7 @@ func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Respons
 	}
 
 	client := &http.Client{Timeout: 15 * time.Second}
-	return client.Do(req)
+	return send(client, req)
 }
 
 func getConfigPath() string {
@@ -714,11 +714,15 @@ func cmdEvidencePack() {
 	endpoint := "/api/governance/evidence-pack"
 	u, err := url.Parse(cfg.CloudURL)
 	if err != nil {
-		fmt.Printf("❌ %v\n", requestError(err))
+		fmt.Printf("❌ %v\n", errAddress)
 		os.Exit(1)
 	}
 	u.Path = endpoint
-	req, _ := http.NewRequest("GET", u.String(), nil)
+	req, err := http.NewRequest("GET", u.String(), nil)
+	if err != nil {
+		fmt.Printf("❌ %v\n", errAddress)
+		os.Exit(1)
+	}
 	req.Header.Set("X-API-Key", cfg.APIKey)
 	req.Header.Set("X-Tenant-ID", tenantID)
 	if token := os.Getenv("SATGATE_ADMIN_TOKEN"); token != "" {
@@ -730,7 +734,7 @@ func cmdEvidencePack() {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
-	resp, err := client.Do(req)
+	resp, err := send(client, req)
 	if err != nil {
 		fmt.Printf("❌ %v\n", err)
 		os.Exit(1)
