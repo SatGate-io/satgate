@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,14 +29,45 @@ func readTokenFile(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
+// Request headers that say nothing secret. Every other header a request
+// carries counts as a credential, so a new one is covered without a change here.
+var plainHeaders = map[string]bool{
+	"Accept": true, "Accept-Encoding": true, "Content-Length": true, "Content-Type": true,
+	"Referer": true, "User-Agent": true, "X-Satgate-Tenant": true, "X-Tenant-Id": true,
+}
+
+// printableAddress is a gateway address without the user name and password it
+// may hold.
+func printableAddress(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return "(address cannot be read)"
+	}
+	u.User = nil
+	return u.String()
+}
+
+// requestError keeps an address that cannot be read out of the message: Go
+// quotes it whole there, with its password.
+func requestError(err error) error {
+	var parse *url.Error
+	if errors.As(err, &parse) && parse.Op == "parse" {
+		return errors.New("the gateway address cannot be read")
+	}
+	return err
+}
+
 // sentCredentials lists what the request behind an answer carried to prove who
 // sent it, in its headers and in its address, for each redirect it followed.
 func sentCredentials(resp *http.Response) []string {
 	var sent []string
 	for resp != nil && resp.Request != nil {
 		req := resp.Request
-		for _, name := range []string{"Authorization", "X-Admin-Token", "Cookie"} {
-			for _, value := range req.Header.Values(name) {
+		for name, values := range req.Header {
+			if plainHeaders[http.CanonicalHeaderKey(name)] {
+				continue
+			}
+			for _, value := range values {
 				sent = append(sent, value)
 				if _, credential, ok := strings.Cut(value, " "); ok {
 					sent = append(sent, strings.TrimSpace(credential))

@@ -104,7 +104,7 @@ func TestValidateNeverPrintsWhatTheServerSendsBack(t *testing.T) {
 }
 
 func TestFailedCommandsPrintNoCredential(t *testing.T) {
-	const admin, user, password = "admin_Zm9v-secret", "gate-user", "pa/ss word+1"
+	const admin, key, user, password = "admin_Zm9v-secret", "sk_account-key-1", "gate-user", "pa/ss word+1"
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -113,16 +113,28 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 		{"agent-get", []string{"agent", "pack", "one"}},
 		{"agent-post", []string{"agent", "policy", "--json", "{}"}},
 		{"validate", []string{"token", "validate", "sample-token-value"}},
+		{"status", []string{"status"}},
 	} {
 		for _, inAddress := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%t", tc.name, inAddress), func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					name, word, ok := r.BasicAuth()
+					sent := r.Header.Get("X-API-Key")
+					if bearer, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found {
+						sent = bearer // the account key is used instead of the address
+						if ok = inAddress; ok {
+							name, word = user, password
+						}
+					}
+					if want := map[string]string{"proof": key, "validate": key, "status": key}[tc.name]; sent != want {
+						t.Errorf("account key: got %t, want %t", sent != "", want != "")
+					}
 					if ok != inAddress || ok && (name != user || word != password) {
 						t.Error("the address's user name and password did not reach the server")
 					}
 					w.WriteHeader(http.StatusForbidden)
-					_ = json.NewEncoder(w).Encode(map[string]any{"error": "refused", "seen": []string{
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": "refused", "slug": "acme", "plan": "plan " + sent, "seen": []string{
+						sent, r.Header.Get("X-API-Key"),
 						r.Header.Get("X-Admin-Token"), r.Header.Get("Authorization"), strings.TrimPrefix(r.Header.Get("Authorization"), "Basic "),
 						"user " + name, "word " + word, url.QueryEscape(word), url.PathEscape(word),
 					}})
@@ -132,12 +144,16 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 				if inAddress {
 					address = strings.Replace(address, "http://", "http://"+url.UserPassword(user, password).String()+"@", 1)
 				}
-				out, err := runCLI(t, address, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + address}, tc.args...)
-				if err == nil || !strings.Contains(string(out), `"error":"refused"`) {
+				out, err := runCLI(t, address+`","api_key":"`+key, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + address}, tc.args...)
+				want := `"error":"refused"`
+				if tc.name == "status" {
+					want = "Status could not be read (HTTP 403)"
+				}
+				if err == nil || !strings.Contains(string(out), want) {
 					t.Fatalf("%v\n%s", err, out)
 				}
 				basic := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
-				for _, secret := range []string{admin, user, password, strings.TrimRight(basic, "="), url.QueryEscape(password), url.PathEscape(password)} {
+				for _, secret := range []string{admin, key, user, password, strings.TrimRight(basic, "="), url.QueryEscape(password), url.PathEscape(password)} {
 					if strings.Contains(string(out), secret) {
 						t.Fatal("the output holds a credential")
 					}
@@ -148,6 +164,45 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 	// The mint command talks to a fixed address first, so only its text is checked.
 	if got := withoutSecrets(&http.Response{}, []byte(`{"error":"bad header.payload.sig"}`), "header.payload.sig", ""); got != `{"error":"[removed]"}` {
 		t.Fatal(got)
+	}
+}
+
+// A header nobody listed counts as a credential.
+func TestEveryUnknownRequestHeaderIsACredential(t *testing.T) {
+	req, err := http.NewRequest(http.MethodGet, "http://gateway.example/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Made-Up", "word-one")
+	req.Header.Set("X-Tenant-ID", "acme")
+	req.Header.Set("Content-Type", "application/json")
+	got := withoutSecrets(&http.Response{Request: req}, []byte(`{"a":"word-one","b":"acme needs application/json"}`))
+	if got != `{"a":"[removed]","b":"acme needs application/json"}` {
+		t.Fatal(got)
+	}
+}
+
+func TestTheConfiguredAddressIsShownWithoutItsPassword(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"slug":"acme","plan":"pro"}`) }))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	path := tokenFile(t)
+	for _, tc := range []struct {
+		address string
+		args    []string
+		want    string
+	}{
+		{"http://gate-user:pass-word@" + host, []string{"status"}, "Cloud:    " + server.URL + "\n"},
+		{"http://gate-user:pass-word@" + host, []string{"wrap", "--token-file", path, "--", "true"}, "Gateway: " + server.URL + "\n"},
+		{"http://gate-user:pass-word%zz@" + host, []string{"status"}, "the gateway address cannot be read"},
+		{"http://gate-user:pass-word%zz@" + host, []string{"proof", "export"}, "the gateway address cannot be read"},
+		{"http://gate-user:pass-word%zz@" + host, []string{"agent", "pack", "one"}, "the gateway address cannot be read"},
+		{"http://gate-user:pass-word%zz@" + host, []string{"agent", "policy", "--json", "{}"}, "the gateway address cannot be read"},
+	} {
+		out, _ := runCLI(t, tc.address, []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + tc.address}, tc.args...)
+		if !strings.Contains(string(out), tc.want) || strings.Contains(string(out), "gate-user") || strings.Contains(string(out), "pass-word") {
+			t.Errorf("%v: %s", tc.args, out)
+		}
 	}
 }
 

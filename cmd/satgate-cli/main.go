@@ -197,11 +197,15 @@ func cmdStatus() {
 		os.Exit(1)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		fmt.Printf("❌ Status could not be read (HTTP %d)\n", resp.StatusCode)
+		os.Exit(1)
+	}
 
 	var info map[string]interface{}
 	json.NewDecoder(resp.Body).Decode(&info)
 
-	fmt.Printf("\n  Cloud:    %s\n", cfg.CloudURL)
+	fmt.Printf("\n  Cloud:    %s\n", printableAddress(cfg.CloudURL))
 	if slug, ok := info["slug"].(string); ok {
 		fmt.Printf("  Tenant:   %s\n", slug)
 	}
@@ -251,7 +255,7 @@ func cmdStatus() {
 	}
 
 	fmt.Println()
-	fmt.Println("  Dashboard: " + cfg.CloudURL + "/cloud/dashboard")
+	fmt.Println("  Dashboard: " + printableAddress(cfg.CloudURL) + "/cloud/dashboard")
 }
 
 // ── Mint ──────────────────────────────────────────────────────────
@@ -498,7 +502,7 @@ func cmdWrap() {
 
 	fmt.Printf("🛡️  SatGate proxy running on %s\n", proxyURL)
 	if gateway != "" {
-		fmt.Printf("   Gateway: %s\n", gateway)
+		fmt.Printf("   Gateway: %s\n", printableAddress(gateway))
 	}
 	fmt.Printf("   Running: %s\n", strings.Join(childArgs, " "))
 	fmt.Println()
@@ -634,7 +638,7 @@ func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Respons
 
 	req, err := http.NewRequest(method, url, bodyReader)
 	if err != nil {
-		return nil, err
+		return nil, requestError(err)
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -708,7 +712,11 @@ func cmdEvidencePack() {
 
 	// Create request manually to include X-Tenant-ID for proof export
 	endpoint := "/api/governance/evidence-pack"
-	u, _ := url.Parse(cfg.CloudURL)
+	u, err := url.Parse(cfg.CloudURL)
+	if err != nil {
+		fmt.Printf("❌ %v\n", requestError(err))
+		os.Exit(1)
+	}
 	u.Path = endpoint
 	req, _ := http.NewRequest("GET", u.String(), nil)
 	req.Header.Set("X-API-Key", cfg.APIKey)
