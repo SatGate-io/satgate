@@ -3,10 +3,10 @@ import { ArrowLeft, Calendar, Clock } from 'lucide-react';
 
 export const metadata = {
   title: 'Economic Firewalls for Autonomous AI Agents',
-  description: 'Why autonomous AI agents need economic firewalls: hard spend ceilings, bounded authority, revocation, signed receipts, and budget enforcement before the request goes through.',
+  description: 'Why autonomous AI agents need economic firewalls: hard spend ceilings, revocation, signed receipts, and budgets checked before the request goes through.',
   openGraph: {
     title: 'Why Economic Firewalls Are the Prerequisite for Autonomous AI Agents',
-    description: 'Economic firewalls aren\'t safety tools. They\'re the enablers that unlock fully autonomous AI agents by solving the unbounded cost problem.',
+    description: 'Companies won\'t approve an AI agent that can spend without a limit. An economic firewall sets the limit, so the agent can work on its own.',
     url: 'https://satgate.io/blog/why-economic-firewalls-are-the-prerequisite-for-autonomous-ai-agents',
     type: 'article',
 
@@ -16,7 +16,7 @@ export const metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Why Economic Firewalls Are the Prerequisite for Autonomous AI Agents',
-    description: 'Economic firewalls aren\'t safety tools. They\'re the enablers that unlock fully autonomous AI agents by solving the unbounded cost problem.',
+    description: 'Companies won\'t approve an AI agent that can spend without a limit. An economic firewall sets the limit, so the agent can work on its own.',
   },
   keywords: ['economic firewall', 'autonomous AI agents', 'AI agent economy', 'agent procurement', 'AI budget enforcement', 'AI cost control', 'agent-to-agent commerce', 'AI governance', 'AI financial controls'],
   alternates: { canonical: 'https://satgate.io/blog/why-economic-firewalls-are-the-prerequisite-for-autonomous-ai-agents' },
@@ -31,7 +31,7 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
     author: { '@type': 'Organization', name: 'SatGate' },
     publisher: { '@type': 'Organization', name: 'SatGate', url: 'https://satgate.io' },
     datePublished: '2026-03-20',
-    dateModified: '2026-05-03',
+    dateModified: '2026-12-25',
     mainEntityOfPage: 'https://satgate.io/blog/why-economic-firewalls-are-the-prerequisite-for-autonomous-ai-agents',
     about: [
       { '@type': 'Thing', name: 'economic firewalls for autonomous AI agents' },
@@ -51,7 +51,7 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
         name: 'Why do autonomous AI agents need economic firewalls?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Autonomous AI agents need economic firewalls because they can spend money, call paid APIs, delegate work, and purchase resources faster than humans can approve or monitor. Economic firewalls bound that authority before spend occurs.',
+          text: 'They can spend money, call paid APIs and hand work to other agents faster than a person can approve each step. An economic firewall sets the limit before that spending happens.',
         },
       },
       {
@@ -59,7 +59,7 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
         name: 'How do economic firewalls enable agent autonomy?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'Economic firewalls let teams grant agents real autonomy inside hard budget, scope, expiry, revocation, and audit boundaries, so risk committees can approve independent action without accepting unbounded liability.',
+          text: 'They give an agent a budget, a scope, an expiry date and signed receipts, and you can revoke its access. A risk committee can approve independent work on those terms because the liability is no longer open-ended.',
         },
       },
       {
@@ -67,7 +67,7 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
         name: 'Are economic firewalls only cost-control tools?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'No. Cost control is one function, but the larger purpose is spending controls: deciding which agents may access, spend, route, delegate, or pay at the gateway policy check before forwarding.',
+          text: 'No. Controlling cost is one job. The larger one is deciding which agents may use a service, spend, delegate or pay, and checking that at the gateway before a request is forwarded.',
         },
       },
       {
@@ -75,7 +75,7 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
         name: 'What controls should an economic firewall apply to autonomous agents?',
         acceptedAnswer: {
           '@type': 'Answer',
-          text: 'An economic firewall should apply hard spend ceilings, route and tool scope, expiry windows, budgets passed down to sub-agents, revocation, signed receipts, and deny decisions before the request goes through, before autonomous agents can spend or call paid services.',
+          text: 'Hard spend ceilings, limits on routes and tools, expiry dates, budgets for sub-agents, revocation and signed receipts. When a request breaks the rules, the firewall should refuse it before it goes through.',
         },
       },
     ],
@@ -100,183 +100,150 @@ export default function WhyEconomicFirewallsPrerequisitePage() {
           <h1 className="text-4xl font-bold mb-4">Why Economic Firewalls Are the Prerequisite for Autonomous AI Agents</h1>
           
           <p className="text-xl text-gray-400 mb-6 italic">
-            The barrier to autonomous AI isn&apos;t capability. It&apos;s the CFO&apos;s signature on an unbounded liability.
+            No CFO wants to sign for an AI agent with an open-ended bill.
           </p>
           
           <div className="flex items-center gap-4 text-sm text-gray-500">
             <span className="flex items-center gap-1"><Calendar size={14} /> March 20, 2026</span>
-            <span className="flex items-center gap-1"><Clock size={14} /> 11 min read</span>
+            <span className="flex items-center gap-1"><Clock size={14} /> 8 min read</span>
           </div>
         </header>
 
         <article className="prose prose-invert prose-lg max-w-none">
 
-          <p className="text-gray-300 text-lg leading-relaxed">
-            Every few months, another research lab publishes a paper showing that AI agents can now handle complex, multi-step workflows autonomously. They can negotiate contracts, compare vendor pricing, manage supply chains, and execute purchasing decisions faster than any human team. The capability is real.
+          <p className="mb-6 text-gray-300 text-lg leading-relaxed">
+            AI agents can already compare vendor prices, negotiate terms and place orders faster than a team of people could. Most companies still won&apos;t let one spend money.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            And almost nobody is deploying them.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            The technology works well enough. What&apos;s missing is a number someone can sign. No risk committee will approve an agent that can spend without a hard ceiling, and until there&apos;s a clean engineering answer to that, these agents stay in the demo room.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Not because the technology doesn&apos;t work. Because no enterprise risk committee will approve an agent that can spend money without a hard ceiling. The bottleneck isn&apos;t intelligence — it&apos;s liability. And until that liability question has a clean engineering answer, autonomous agents will stay in the demo room.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            Economic firewalls are that answer. Not as a safety net bolted on after the fact, but as the foundational infrastructure that makes agent autonomy possible in the first place.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            An economic firewall is that answer. It holds an agent to a budget and checks that budget before a request goes through. Build it in first, and you can let the agent work on its own.
           </p>
 
-          {/* Section 1 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The Real Barrier: Organizational Fear, Not Technical Limits</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The holdup is liability</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            Talk to any CTO trying to deploy autonomous AI agents in production, and you&apos;ll hear the same conversation. The engineering team is excited. The demos look incredible. Then legal sends a three-page memo about financial liability, and the project gets scoped down to &quot;human-in-the-loop for all spending decisions.&quot;
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            It usually goes like this. Engineering is excited and the demo looks great. Then legal sends a three-page memo about financial liability, and the project gets scoped down to &quot;human-in-the-loop for all spending decisions.&quot;
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            This isn&apos;t irrational. Consider the attack surface: a single prompt injection could redirect an autonomous procurement agent to purchase from a malicious vendor. A hallucinating agent could interpret &quot;optimize costs&quot; as &quot;buy the cheapest option in bulk&quot; and drain a department&apos;s quarterly budget on commodity inventory nobody needs. A recursive loop in a team of agents could rack up API charges exponentially before anyone notices.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Legal has a point. One prompt injection could send a procurement agent to a malicious vendor. An agent told to &quot;optimize costs&quot; could read that as &quot;buy the cheapest option in bulk&quot; and burn a department&apos;s quarterly budget on inventory nobody needs. A team of agents stuck in a loop could run up API charges before anyone notices.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Without hard financial stops, every one of these scenarios represents unbounded downside risk. And enterprises don&apos;t accept unbounded downside risk. Period.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Without a hard stop, nobody can say how bad any of those gets. Enterprises don&apos;t sign up for that.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            The result is a paradox: organizations invest heavily in AI agent capabilities, then cripple those capabilities with human approval gates that eliminate most of the speed and efficiency advantages. They build a Ferrari and drive it in first gear because nobody installed brakes.
-          </p>
-
-          {/* Section 2 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">From Constraint to Enabler</h2>
-
-          <p className="text-gray-300 leading-relaxed">
-            The conventional framing of economic controls as &quot;constraints&quot; misses the point entirely. A budget isn&apos;t a limitation on what an agent can do — it&apos;s a delegation of authority that defines what an agent <em>is trusted</em> to do. There&apos;s a critical difference.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            Think about how human organizations work. A procurement manager doesn&apos;t have unlimited spending authority. They have a defined budget, clear purchasing guidelines, and approval thresholds. This doesn&apos;t make them less effective — it makes them <em>deployable</em>. The organization can trust them to operate independently precisely because the boundaries are explicit.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            Economic firewalls create the same trust infrastructure for AI agents, built on three pillars:
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            So companies pay for capable agents and then put a person in front of every purchase, which gives back most of the speed they paid for. It&apos;s like buying a Ferrari and leaving it in first gear because nobody installed the brakes.
           </p>
 
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">Permissions passed down.</strong> A human defines the budget envelope — $10,000 per week for cloud infrastructure procurement, $500 per transaction for office supplies, $50,000 per quarter for SaaS renewals. Within those envelopes, the agent operates autonomously. No approval queues. No latency. Full speed. The human sets strategy; the agent executes.
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">A budget is how you delegate</h2>
+
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Spending controls usually get described as restrictions. A budget is closer to a delegation of authority: it says what the agent is trusted to do without asking.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">Blast radius containment.</strong> When something goes wrong — and in complex systems, something always goes wrong — the damage is bounded. When a misconfigured agent has used up its budget, SatGate refuses its next paid request. A compromised agent can&apos;t drain resources beyond its token&apos;s scope. The worst case is quantified in advance, which means risk committees can actually approve deployment.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Companies already work this way with people. A procurement manager has a budget, purchasing guidelines and a threshold above which someone else signs. Those limits are why the company can leave them to get on with the job.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">Cryptographic auditability.</strong> Budget spends in Control, and refusals over a budget, a missing payment or a tool permission, are recorded with a signed receipt at the moment SatGate decides. This isn&apos;t just compliance theater. It&apos;s the kind of auditability that makes CFOs comfortable and regulators satisfied. Technologies like macaroon-based capability tokens, as used by platforms like SatGate, encode spending limits directly into the authorization credential. The budget isn&apos;t a policy you hope gets enforced; SatGate checks it before each request goes through.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            An economic firewall does the same for an AI agent. It starts with a person setting the budget: say $10,000 a week for cloud infrastructure, $500 per transaction for office supplies, or $50,000 a quarter for SaaS renewals. Inside those amounts the agent works without an approval queue.
+          </p>
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            It also puts a limit on the damage, because in a complex system something always goes wrong. The spending limit is written into the agent&apos;s token, in a format called a macaroon, and SatGate checks it before each request goes through. When a misconfigured agent has used up its budget, SatGate refuses its next paid request. A compromised agent can&apos;t go beyond its token&apos;s scope. You know the worst case before you start, and that&apos;s something a risk committee can approve.
+          </p>
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            And it leaves a record. SatGate signs a receipt when it refuses an agent over a budget, a missing payment or a permission, and when an agent spends from a budget in Control mode, where SatGate enforces your limits. The agent never writes or edits its own record, so a CFO doesn&apos;t have to take its word for what happened.
           </p>
 
-          {/* Section 3 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">Unlocking Procurement Agents</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">What this looks like in procurement</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            Procurement is where the economic firewall thesis becomes most concrete. Today&apos;s procurement processes are slow, manual, and expensive. A typical enterprise purchase order touches five to seven people, takes days to weeks, and costs hundreds of dollars in administrative overhead — regardless of the purchase amount.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Procurement is the easiest place to see it. A purchase order can pass through several people and take days or weeks, even when the purchase is small.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            AI agents can collapse this entire workflow into seconds. An autonomous procurement agent can monitor supplier pricing in real time, compare bids across multiple vendors, negotiate terms within defined parameters, execute purchases, and reconcile invoices — all without human intervention.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            An agent could do much of that work in seconds. It can watch supplier prices, compare bids, negotiate within set terms, buy, and reconcile the invoice. You&apos;d only let it if you knew what it could spend.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            But only if it has economic boundaries.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Take cloud infrastructure. An agent could watch spot prices across AWS, GCP and Azure and move workloads as they change. Without a limit, it could also commit you to a three-year reserved instance because of a brief price dip. With a budget enforced at the gateway, it can optimize as hard as it likes inside its allocation. When it hits the ceiling, it escalates, and a person reviews that one case instead of every routine purchase.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Consider strategic sourcing. An agent tasked with optimizing cloud infrastructure costs could continuously evaluate spot pricing across AWS, GCP, and Azure, shifting workloads dynamically based on real-time cost curves. Without an economic firewall, this agent is a liability — what if it commits to a three-year reserved instance based on a momentary price dip? With budget enforcement at the gateway layer, the agent can make aggressive optimization decisions within its allocated envelope. If it hits the ceiling, it escalates. The human reviews the edge case, not every routine transaction.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            Or consider supply chain management. Multi-step purchasing workflows — where an agent must source raw materials from one vendor, coordinate shipping with another, and schedule manufacturing with a third — become tractable when each step has defined cost boundaries. The agent handles the complexity; the economic firewall handles the risk.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Supply chains work the same way. An agent might source raw materials from one vendor, book shipping with another and schedule manufacturing with a third. Give each step its own cost limit and you can hand over the whole chain. The agent deals with the coordination, and the firewall deals with the spending risk.
           </p>
 
-          {/* Section 4 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The Agent Economy: Agents as Economic Peers</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">When agents buy from other agents</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            We&apos;re heading toward a world where agents don&apos;t just execute tasks for humans — they transact with each other. Agent-to-agent commerce, where one agent purchases services from another agent&apos;s API, is already emerging in early-stage protocols. Google&apos;s Agent-to-Agent (A2A) protocol, various DePIN (Decentralized Physical Infrastructure Network) architectures, and agent marketplace platforms are laying the groundwork.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Agents will also buy from each other. One agent will pay to use another agent&apos;s API, and Google&apos;s Agent-to-Agent (A2A) protocol, DePIN (Decentralized Physical Infrastructure Network) projects and agent marketplaces are early groundwork for that.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            In this agent economy, economic firewalls become even more critical. When a human buys software, they exercise judgment about whether the price is fair, the vendor is reputable, and the purchase makes strategic sense. When an agent buys a service from another agent, that judgment needs to be encoded in policy — and enforced at the infrastructure level.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            A person buying software can judge whether the price is fair, the vendor is reputable and the purchase makes sense. When an agent buys from another agent, that judgment has to be written down as policy and enforced outside the agent.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Micropayments are the transaction layer of this economy. An agent that needs to geocode 10,000 addresses doesn&apos;t sign an annual contract with a mapping provider — it pays per call, in real time, through protocols like L402 that combine HTTP with payment verification. Each call is individually authorized, individually budgeted, and individually auditable. The economic firewall ensures that 10,000 calls doesn&apos;t silently become 10 million.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Many of these payments will be tiny. An agent that needs to geocode 10,000 addresses won&apos;t sign an annual contract with a mapping provider. It&apos;ll pay per call, through a protocol like L402 that ties payment to the HTTP request. A budget is what keeps 10,000 calls from quietly becoming 10 million.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            For this to work at scale, agents need to hold assets and transact within legal boundaries. They need the digital equivalent of a corporate purchasing card — limited authority, clear signed receipts, and hard stops. Economic firewalls provide exactly this: a framework where agents can participate as economic peers without requiring unlimited trust.
-          </p>
-
-          {/* Section 5 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">From &quot;Safety&quot; to &quot;Judgment&quot;</h2>
-
-          <p className="text-gray-300 leading-relaxed">
-            Here&apos;s the most underappreciated consequence of economic firewalls: they change what AI development teams optimize for.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            Without hard spending constraints, development effort concentrates on preventing catastrophic outcomes. Teams build elaborate guardrails, multi-layered approval workflows, and defensive monitoring systems — all designed to catch the agent before it does something expensive. The primary metric is &quot;nothing bad happened.&quot;
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            With economic firewalls in place, the catastrophic outcome is already bounded. The worst case is known, quantified, and accepted. Development effort can shift to a far more productive question: <em>how do we maximize the value this agent creates within its budget?</em>
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            This is a fundamental reorientation. Instead of building better guardrails, teams build better judgment. Instead of asking &quot;will this agent overspend?&quot; they ask &quot;is this agent making good purchasing decisions?&quot; Instead of optimizing for loss prevention, they optimize for value creation.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            The human role shifts accordingly. In a world without economic firewalls, humans are gatekeepers — reviewing and approving every significant transaction, serving as the control mechanism that prevents runaway spend. In a world with economic firewalls, humans become strategists — setting budgets, defining policies, evaluating outcomes, and adjusting parameters. The agent handles execution; the human handles direction.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            This is how you actually get the productivity gains that AI agent advocates promise. Not by removing humans from the loop, but by moving them to the right part of the loop — the part where human judgment adds the most value.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Think of a corporate purchasing card, with its limit, its receipts and its hard stop. An agent needs roughly the same thing before it can buy on its own, and that&apos;s the job of an economic firewall.
           </p>
 
-          {/* Section 6 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The Hard Problems That Remain</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">What teams work on once the worst case is capped</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            Economic firewalls aren&apos;t a silver bullet, and it&apos;s worth being honest about the challenges.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Budgets also change what the development team spends its time on. Without a hard limit, most of the effort goes into preventing disasters: guardrails, layers of approval, monitoring meant to catch the agent before it does something expensive. A good week is one where nothing bad happened.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">Policy complexity.</strong> Setting the right budget is genuinely hard. Too restrictive, and the agent can&apos;t capture time-sensitive opportunities — a procurement agent with a $100 per-transaction limit will miss the $150 deal that saves $10,000 over the year. Too permissive, and the blast radius expands beyond acceptable risk. Getting this calibration right requires continuous tuning based on operational data, and most organizations don&apos;t have that operational data yet because they haven&apos;t deployed autonomous agents at scale.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            With a limit in place, the worst case is known and already accepted. The team can stop asking &quot;will this agent overspend?&quot; and start asking &quot;is this agent buying well?&quot;
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">The Agentic Cliff.</strong> There&apos;s a real danger that economic firewalls create false confidence. &quot;The budget is capped at $10,000, so we don&apos;t need to monitor quality.&quot; Wrong. An agent that spends exactly $10,000 on the wrong things is worse than an agent that spends $15,000 on the right things. Budget enforcement handles <em>quantity</em> risk; it doesn&apos;t address <em>quality</em> risk. Organizations need both — economic controls for spend, and outcome monitoring for value. Confusing the two is how you get agents that operate efficiently within budget while delivering terrible results.
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            <strong className="text-white">Standardization and interoperability.</strong> The agent economy requires agents from different vendors, built on different frameworks, to transact with each other using compatible economic protocols. Today, every platform handles budgets, billing, and authorization differently. There&apos;s no universal standard for how an agent communicates its spending authority to a service it&apos;s purchasing from. Protocols like A2A and MCP are making progress on the communication layer, but the economic layer — how agents prove they&apos;re authorized to spend, how services verify that authorization, and how disputes get resolved — remains fragmented. Until this converges on shared standards, the agent economy will be limited to walled gardens.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            People&apos;s jobs change too. Instead of reviewing every significant transaction, they set the budgets, write the policies, look at the results and adjust. That&apos;s where the productivity gains come from. People are still in the loop, at the point where their judgment counts most.
           </p>
 
-          {/* Section 7 */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The Network Firewall Analogy — and Why It&apos;s Exact</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">What a budget doesn&apos;t solve</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            In the early days of enterprise networking, connecting to the internet was considered inherently dangerous. Organizations that wanted the productivity benefits of web access had to accept the security risks of an open network. Many chose not to connect at all.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Setting the right budget is difficult. Set it too low and the agent misses good deals: a procurement agent with a $100 per-transaction limit will pass up the $150 purchase that saves $10,000 over the year. Set it too high and a mistake costs more than you can accept. Getting it right takes tuning against operating data, and most companies don&apos;t have that data yet because they haven&apos;t run autonomous agents at scale.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            The network firewall changed that calculus entirely. It didn&apos;t make the internet safe — it made connecting to the internet a <em>manageable risk</em>. By defining clear rules about what traffic was allowed in and out, firewalls transformed &quot;should we connect?&quot; from an existential debate into a policy configuration. The technology became boring, foundational, and universal. Today, you&apos;d never deploy a network without one.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            A budget can also make you complacent. &quot;It&apos;s capped at $10,000, so we don&apos;t need to monitor quality&quot; is wrong. An agent that spends exactly $10,000 on the wrong things is worse than one that spends $15,000 on the right things. The budget limits how much gets spent. You still have to check whether it was spent well.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Economic firewalls will follow the same trajectory. Right now, giving an AI agent spending authority feels dangerous because there&apos;s no standard mechanism to bound the risk. Organizations are having the same existential debate: &quot;should we let agents spend money?&quot; Economic firewalls will turn that into a policy question: &quot;how much should this agent be authorized to spend, on what, and under what conditions?&quot;
-          </p>
-          <p className="text-gray-300 leading-relaxed">
-            And just like network firewalls, economic firewalls will become invisible infrastructure — the layer you don&apos;t think about because it&apos;s always there, enforcing the rules that make everything else possible.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Then there&apos;s interoperability. Agents from different vendors, built on different frameworks, will need a common way to pay each other. Today every platform handles budgets, billing and authorization its own way, and there&apos;s no universal standard for an agent to tell a service what it&apos;s allowed to spend. A2A and MCP are making progress on how agents communicate. How an agent proves it&apos;s authorized to spend, how a service checks that, and how disputes get settled are all still fragmented. Until there are shared standards, agents will mostly trade inside walled gardens.
           </p>
 
-          {/* Conclusion */}
-          <h2 className="text-2xl font-bold text-white mt-12 mb-4">The Bottom Line</h2>
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">Network firewalls went through this</h2>
 
-          <p className="text-gray-300 leading-relaxed">
-            The conversation about AI agent safety has been dominated by the wrong question. We keep asking &quot;how do we prevent agents from doing harmful things?&quot; when we should be asking &quot;how do we create the conditions under which agents can act independently?&quot;
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            In the early days of enterprise networking, connecting to the internet looked dangerous. If you wanted web access, you accepted the risk of an open network, and many companies chose not to connect.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            Economic firewalls answer the second question. They don&apos;t prevent autonomy — they enable it. They give risk committees a number they can approve, CFOs a signed receipt they can trust, and development teams a bounded environment where they can optimize for value instead of defending against catastrophe.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            The network firewall changed that. The internet was as dangerous as before, but you could now write down which traffic was allowed in and out. &quot;Should we connect?&quot; became a configuration question. The technology got boring, and today you&apos;d never deploy a network without one.
           </p>
-          <p className="text-gray-300 leading-relaxed">
-            The organizations that deploy autonomous agents first won&apos;t be the ones with the most advanced AI models. They&apos;ll be the ones with the most mature spending controls. Because in the end, the prerequisite for autonomous AI agents isn&apos;t better intelligence.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Spending authority for agents is at that early stage now. Companies are still arguing over &quot;should we let agents spend money?&quot; because they have no standard way to limit the risk. With an economic firewall, the question becomes &quot;how much can this agent spend, on what, and under what conditions?&quot;
           </p>
-          <p className="text-gray-300 leading-relaxed font-semibold text-white">
-            It&apos;s better boundaries.
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            We expect economic firewalls to get just as boring. They&apos;ll enforce the rules in the background, and you&apos;ll rarely think about them.
+          </p>
+
+          <h2 className="text-2xl font-bold text-white mt-12 mb-4">Boundaries first</h2>
+
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            Most of the discussion about agent safety asks how to stop agents from doing harm. The more useful question is what has to be in place before you let one act on its own.
+          </p>
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            For spending, that&apos;s a limit someone checks. A risk committee gets a number it can approve and the CFO gets signed receipts. Developers get room to improve the agent instead of guarding against a disaster.
+          </p>
+          <p className="mb-6 text-gray-300 leading-relaxed">
+            We think the companies that deploy autonomous agents first will be the ones with the best spending controls, whichever model they run.
           </p>
 
           <section className="not-prose mt-16 rounded-2xl border border-gray-800 bg-gray-950 p-8">
             <p className="mb-2 text-sm font-mono uppercase tracking-wide text-purple-300">FAQ</p>
-            <h2 className="mb-6 text-2xl font-bold text-white">Economic firewalls and autonomous agents questions</h2>
+            <h2 className="mb-6 text-2xl font-bold text-white">Questions about economic firewalls</h2>
             <div className="space-y-5">
               {[
-                ['Why do autonomous AI agents need economic firewalls?', 'Autonomous AI agents need economic firewalls because they can spend money, call paid APIs, delegate work, and purchase resources faster than humans can approve or monitor. Economic firewalls bound that authority before spend occurs.'],
-                ['How do economic firewalls enable agent autonomy?', 'They let teams grant agents real autonomy inside hard budget, scope, expiry, revocation, and audit boundaries, so risk committees can approve independent action without accepting unbounded liability.'],
-                ['Are economic firewalls only cost-control tools?', 'No. Cost control is one function, but the larger purpose is spending controls: deciding which agents may access, spend, route, delegate, or pay at the gateway policy check before forwarding.'],
-                ['What controls should an economic firewall apply to autonomous agents?', 'An economic firewall should apply hard spend ceilings, route and tool scope, expiry windows, budgets passed down to sub-agents, revocation, signed receipts, and deny decisions before the request goes through, before autonomous agents can spend or call paid services.'],
+                ['Why do autonomous AI agents need economic firewalls?', 'They can spend money, call paid APIs and hand work to other agents faster than a person can approve each step. An economic firewall sets the limit before that spending happens.'],
+                ['How do economic firewalls enable agent autonomy?', 'They give an agent a budget, a scope, an expiry date and signed receipts, and you can revoke its access. A risk committee can approve independent work on those terms because the liability is no longer open-ended.'],
+                ['Are economic firewalls only cost-control tools?', 'No. Controlling cost is one job. The larger one is deciding which agents may use a service, spend, delegate or pay, and checking that at the gateway before a request is forwarded.'],
+                ['What controls should an economic firewall apply to autonomous agents?', 'Hard spend ceilings, limits on routes and tools, expiry dates, budgets for sub-agents, revocation and signed receipts. When a request breaks the rules, the firewall should refuse it before it goes through.'],
               ].map(([question, answer]) => (
                 <div key={question} className="border-t border-gray-800 pt-5 first:border-t-0 first:pt-0">
                   <h3 className="mb-2 text-lg font-bold text-white">{question}</h3>
