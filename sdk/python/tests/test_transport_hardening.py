@@ -4,6 +4,7 @@ import pytest
 import requests
 
 from satgate import SatGateAgentClient, SatGateError
+from satgate import _http
 from satgate._http import send_without_redirects
 from test_credential_redirects import _Server
 from test_request_url_errors import _closed_port
@@ -35,3 +36,13 @@ def test_gateway_rejects_user_information_before_sending(user_info):
         assert server.requests == []
     finally:
         server.close()
+
+
+def test_every_error_in_a_long_or_circular_chain_is_cleaned():
+    url = "http://127.0.0.1:9/sample?first=url-value"
+    chain = [requests.ConnectionError(f"failed: {url} ({i})") for i in range(60)]
+    for outer, inner in zip(chain, chain[1:]):
+        outer.__cause__ = inner
+    chain[-1].__context__ = chain[0]
+    assert _http.hide_url(chain[0], url) is chain[0]
+    assert not [error for error in chain if "url-value" in str(error)]

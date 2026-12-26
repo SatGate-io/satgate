@@ -79,7 +79,7 @@ def hide_url(exc: BaseException, url: str) -> BaseException:
     pending = [exc]
     chain = []
     urls = {url}
-    while pending and len(seen) < 16:
+    while pending:
         current = pending.pop()
         if not isinstance(current, BaseException) or id(current) in seen:
             continue

@@ -47,7 +47,7 @@ func TestValidateReadsTokenFile(t *testing.T) {
 		_, _ = io.WriteString(w, `{"valid":true}`)
 	}))
 	defer server.Close()
-	for _, input := range [][]string{{"--token-file", tokenFile(t)}, {"sample"}} {
+	for _, input := range [][]string{{"--token-file", tokenFile(t)}, {"--token-file=" + tokenFile(t)}, {"sample"}} {
 		out, err := runCLI(t, server.URL, nil, append([]string{"token", "validate"}, input...)...)
 		if err != nil || !strings.Contains(string(out), `"valid": true`) {
 			t.Fatalf("validate: %v\n%s", err, out)
@@ -55,10 +55,108 @@ func TestValidateReadsTokenFile(t *testing.T) {
 	}
 }
 
+func TestValidateNeverPrintsWhatTheServerSendsBack(t *testing.T) {
+	const token, key = "MDAxOGxv_Y2F0-aW9u==", "sk_example/key+1"
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte(token), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{"refused", 400, `{"error":"bad token MDAxOGxv_Y2F0-aW9u==","code":7}`, `Invalid token (HTTP 400): {"code":7,"error":"[removed]"}`},
+		{"refused-plain-reason", 401, `{"error":"expired <now> & gone"}`, `Invalid token (HTTP 401): {"error":"expired <now> & gone"}`},
+		{"refused-not-json", 502, `<p>MDAxOGxv_Y2F0-aW9u==</p>`, "Invalid token (HTTP 502): \n"},
+		{"refused-second-value", 400, `{} "MDAxOGxv_Y2F0-aW9u=="`, "Invalid token (HTTP 400): \n"},
+		{"valid", 200, `{"valid":true,"token":"MDAxOGxv_Y2F0-aW9u==","scope":"api:read"}`, `"scope": "api:read"`},
+		{"valid-nested", 200, `{"valid":true,"request":[{"MDAxOGxv_Y2F0-aW9u==":1},"x MDAxOGxv_Y2F0-aW9u%3d%3d y"]}`, `"[removed]": 1`},
+		{"valid-escaped", 200, `{"valid":true,"token":"\u004dDAxOGxv_Y2F0-aW9u=="}`, `"token": "[removed]"`},
+		{"valid-repeated-name", 200, `{"valid":true,"token":"MDAxOGxv_Y2F0-aW9u==","token":"none"}`, `"token": "none"`},
+		{"account-key", 403, `{"seen":"Bearer sk_example/key+1","q":"sk_example%2Fkey%2B1"}`, `{"q":"[removed]","seen":"[removed]"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer "+key {
+					t.Error("the account key did not reach the server")
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			// runCLI writes the address into the configuration file as it is.
+			out, err := runCLI(t, server.URL+`","api_key":"`+key, nil, "token", "validate", "--token-file", path)
+			if (err == nil) != (tc.status == 200) || !strings.Contains(string(out), tc.want) {
+				t.Fatalf("validate: %v\n%s", err, out)
+			}
+			for _, secret := range []string{"MDAxOGxv", "sk_example"} {
+				if strings.Contains(string(out), secret) {
+					t.Fatal("the output holds a secret")
+				}
+			}
+		})
+	}
+}
+
+func TestFailedCommandsPrintNoCredential(t *testing.T) {
+	const admin = "admin_Zm9v-secret"
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"proof", []string{"proof", "export"}},
+		{"agent-get", []string{"agent", "pack", "one"}},
+		{"agent-post", []string{"agent", "policy", "--json", "{}"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Admin-Token") != admin {
+					t.Error("the admin token did not reach the server")
+				}
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "refused", "seen": r.Header.Get("X-Admin-Token")})
+			}))
+			defer server.Close()
+			out, err := runCLI(t, server.URL, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + server.URL}, tc.args...)
+			if err == nil || !strings.Contains(string(out), `{"error":"refused","seen":"[removed]"}`) || strings.Contains(string(out), admin) {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
+	}
+	// The mint command talks to a fixed address first, so only its text is checked.
+	if got := withoutSecrets([]byte(`{"error":"bad header.payload.sig"}`), "header.payload.sig", ""); got != `{"error":"[removed]"}` {
+		t.Fatal(got)
+	}
+}
+
+func TestAgentAnswerKeepsItsBytes(t *testing.T) {
+	const pack = `{"b":1,  "a":"<signed>"}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, pack) }))
+	defer server.Close()
+	out, err := runCLI(t, "", []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + server.URL}, "agent", "pack", "one")
+	if err != nil || string(out) != pack+"\n" {
+		t.Fatalf("%v\n%q", err, out)
+	}
+}
+
 func TestWrapReadsTokenFile(t *testing.T) {
-	out, err := runCLI(t, "", nil, "wrap", "--token-file", tokenFile(t), "--", "sh", "-c", `test -n "$http_proxy"`)
-	if err != nil {
-		t.Fatalf("wrap: %v\n%s", err, out)
+	path := tokenFile(t)
+	for _, input := range [][]string{{"--token-file", path}, {"--token-file=" + path}} {
+		args := append([]string{"wrap"}, input...)
+		args = append(args, "--pass-token", "--", "sh", "-c", `test -n "$http_proxy" && test "$SATGATE_TOKEN" = sample`)
+		out, err := runCLI(t, "", []string{"SATGATE_TOKEN=inherited"}, args...)
+		if err != nil {
+			t.Fatalf("wrap: %v\n%s", err, out)
+		}
+	}
+	// A file that cannot be read stops the command; no other token is used.
+	for _, input := range [][]string{{"--token-file", path + "x"}, {"--token-file=" + path + "x"}, {"--token-file="}} {
+		args := append([]string{"wrap"}, input...)
+		if out, err := runCLI(t, "", []string{"SATGATE_TOKEN=inherited"}, append(args, "--", "sh", "-c", "exit 0")...); err == nil {
+			t.Fatalf("wrap %v ran with another token\n%s", input, out)
+		}
 	}
 }
 

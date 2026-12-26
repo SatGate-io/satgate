@@ -59,10 +59,11 @@ func agentGet(gateway, token, path string) {
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(out))
 	if resp.StatusCode >= 300 {
+		fmt.Println(withoutSecrets(out, token))
 		os.Exit(1)
 	}
+	fmt.Println(string(out)) // a signed answer keeps its bytes
 }
 
 func agentPost(gateway, token, path string, body []byte) {
@@ -80,10 +81,11 @@ func agentPost(gateway, token, path string, body []byte) {
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(out))
 	if resp.StatusCode >= 300 {
+		fmt.Println(withoutSecrets(out, token))
 		os.Exit(1)
 	}
+	fmt.Println(string(out)) // a signed answer keeps its bytes
 }
 
 func mustRead(args []string) []byte {

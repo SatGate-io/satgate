@@ -316,7 +316,7 @@ func cmdMint() {
 
 	body, _ := io.ReadAll(exchangeResp.Body)
 	if exchangeResp.StatusCode != 200 {
-		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, string(body))
+		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, withoutSecrets(body, jwt, cfg.APIKey))
 		os.Exit(1)
 	}
 
@@ -358,7 +358,9 @@ func cmdTokenValidate() {
 	token := ""
 	if len(os.Args) >= 4 {
 		token = os.Args[3]
-		if token == "--token-file" {
+		if path, ok := strings.CutPrefix(token, "--token-file="); ok {
+			token = readTokenFile(path)
+		} else if token == "--token-file" {
 			token = ""
 			if len(os.Args) == 5 {
 				token = readTokenFile(os.Args[4])
@@ -382,12 +384,12 @@ func cmdTokenValidate() {
 
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, string(respBody))
+		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(respBody, token, cfg.APIKey))
 		os.Exit(1)
 	}
 
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	json.Unmarshal([]byte(withoutSecrets(respBody, token, cfg.APIKey)), &result)
 
 	fmt.Println("✅ Valid token")
 	if valid, ok := result["valid"].(bool); ok && valid {
@@ -412,6 +414,11 @@ func cmdWrap() {
 			dashDash = true
 			childArgs = os.Args[i+1:]
 			break
+		}
+		if path, ok := strings.CutPrefix(os.Args[i], "--token-file="); ok {
+			fromFile = true
+			token = readTokenFile(path)
+			continue
 		}
 		switch os.Args[i] {
 		case "--token", "-t":
@@ -724,7 +731,7 @@ func cmdEvidencePack() {
 
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)
-		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, string(body))
+		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(body, cfg.APIKey, os.Getenv("SATGATE_ADMIN_TOKEN")))
 		os.Exit(1)
 	}
 
