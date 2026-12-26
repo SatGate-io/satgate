@@ -41,8 +41,9 @@ KALSHI_MAX_SAFE = (1 << 53) - 1
 KALSHI_MAX_REPLY = 16 << 10
 KALSHI_LIMITS = (
     "Market, side, price and count are the issuer's signed record of the request. The answer does not carry the "
-    "request bytes, so they rest on the issuer's signature. The reported counts are what Kalshi said when the "
-    "order was placed. A placement is not a fill, and nothing here shows a later fill or the venue's books.")
+    "request bytes, so they rest on the issuer's signature. The reported counts are the issuer's record of Kalshi's "
+    "reply when the order was placed, and rest on the same signature. A placement is not a fill, and nothing here "
+    "shows a later fill or the venue's books.")
 
 
 class InvalidReceipt(ValueError):
@@ -207,7 +208,7 @@ def kalshi_opening(note, opening, parent):
         for field in ("tenant", "connection_row"):
             ident = uuid.UUID(scope[field])
             decision.require(ident.int != 0 and str(ident) == scope[field])
-        decision.require(scope["tenant"] == parent["metadata"]["tenant_id"] and scope["account"] == scope["connection_row"]
+        decision.require(scope["tenant"] == parent["metadata"]["tenant_id"]
                          and all(matches(scope[f], KALSHI_ID) for f in ("account", "creator", "service"))
                          and matches(scope["market"], KALSHI_TICKER) and not scope["market"].lower().startswith("kxmve")
                          and scope["site"] in ("demo", "live") and integer(scope["generation"], 1, KALSHI_MAX_SAFE)
@@ -233,7 +234,8 @@ def verify_kalshi(member, link, parent, jwks, now):
                          and note["issuer_kid"] == parent["issuer_kid"]
                          and all(matches(note[k], KALSHI_ID) for k in ("issuer_kid", "attempt_id", "request_id")))
         current = decision.timestamp(now) if now is not None else datetime.now(timezone.utc)
-        decision.require(decision.timestamp(note["observed_at"]) <= current + timedelta(seconds=300))
+        latest = current + timedelta(seconds=300)
+        decision.require(decision.timestamp(note["observed_at"]) <= latest)
         decision.prefixed(note["record_hash"], "sha256:", 32)
         sig = decision.prefixed(note["signature"], "ed25519:", 64)
         payload = evidence.rfc8785.dumps({k: v for k, v in note.items() if k not in {"record_hash", "signature"}})
@@ -250,7 +252,7 @@ def verify_kalshi(member, link, parent, jwks, now):
                          and link["decision_receipt_id"] == parents["decision_id"]
                          and link["decision_receipt_hash"] == parents["decision_hash"]
                          and link["decision_object_hash"] == parents["decision_object_hash"]
-                         and decision.timestamp(link["issued_at"]) >= decision.timestamp(parent["issued_at"]))
+                         and decision.timestamp(parent["issued_at"]) <= decision.timestamp(link["issued_at"]) <= latest)
     scope, facts = kalshi_opening(note, opening, parent)
     reported = facts["reported"]
     return {"kalshi_order_proof_state": "recorded", "kalshi_order_proof_verified": True,
@@ -276,6 +278,7 @@ def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, veri
     """Authenticate the disclosed artifacts, never the undisclosed v2 object or a fill."""
     try:
         require(isinstance(value, dict) and isinstance(jwks, dict), "invalid_input")
+        failed = value.get("jsonrpc") == "2.0" and value.get("error") is not None
         if value.get("jsonrpc") == "2.0":
             value = value.get("result")
         if isinstance(value, dict) and "structuredContent" in value:
@@ -293,6 +296,8 @@ def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, veri
         require(isinstance(orders, list) and ("private_order_receipts" not in value or orders), "invalid_order_chain")
         has_link = "order_link" in value
         has_proof = "kalshi_order_proof" in value
+        # An envelope that reports an error and a result says two things. Answers without the member keep their result.
+        require(not (has_proof and failed), "invalid_input")
         state = kalshi_state(value["kalshi_order_proof"]) if has_proof else None
         recorded = state == "recorded"
         require(not (has_proof and "private_order_receipts" in value), "conflicting_order_kinds")
@@ -313,7 +318,7 @@ def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, veri
         elif has_proof:
             result.update(kalshi_order_proof_state="no_proof_held", kalshi_order_proof_verified=False,
                           kalshi_no_proof_shows_no_order=False,
-                          kalshi_order_note="No order proof is held for this receipt. This does not show that no order "
+                          kalshi_order_note="This answer includes no order proof. That does not show whether an order "
                                             "was placed.")
         return result
     except InvalidReceipt as exc:

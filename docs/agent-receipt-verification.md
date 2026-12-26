@@ -25,18 +25,19 @@ For `"state": "recorded"` the checker runs these checks, all with local data and
 - The note and the opening are read again as RFC 8785 canonical JSON. `record_hash` must equal the SHA-256 digest of the canonical note without `record_hash` and `signature`.
 - The Ed25519 signature of the note must verify with the key named by `issuer_kid`, taken from the JWKS file and not from the answer. The note must name the issuer and key id of the public receipt.
 - The note's parents must equal the public receipt (id and hash) and the signed `order_link` (link id and hash, decision id, decision hash, decision object hash). `order_link` must be present and is checked as described above. The public receipt must be an allowed MCP receipt of the `create_order_v2` call.
+- Neither the note nor the link may be dated more than five minutes after the time of the check, and the link may not be older than the receipt.
 - `opening_commitment` must equal the SHA-256 digest of the canonical opening, and `facts_sha256` must equal the digest of the opening's salt and facts.
 - The facts the venue reported are read again from the venue's reply bytes (`result_b64`) with a closed parser and must equal the reported facts in the opening. The requested terms must fit the closed grammar and the reply.
 
-For `"state": "no_proof_held"` the checker checks nothing more and says that no order proof is held for this receipt. That does not show that no order was placed, because an order can be placed and its reply lost, so an agent must not place an order again because of this state. With `--require-order`, a recorded proof and the signed link are accepted in place of `private_order_receipts`, and `no_proof_held` is refused. Answers without this member get the same result and the same output as before.
+For `"state": "no_proof_held"` the checker checks nothing more about the order and says that this answer includes no order proof. The state is not signed: it is what the answer says, and the checker cannot verify it. It does not show whether an order was placed. An order can be placed and its reply lost, so an agent must not place an order again because of this state. With `--require-order`, a recorded proof and the signed link are accepted in place of `private_order_receipts`, and `no_proof_held` is refused. Answers without this member get the same result and the same output as before.
 
 When the proof is recorded, the output names the order and what the venue reported: `kalshi_order` (venue order id, market, side, price in USD, count) and `kalshi_reported_at_placement` (filled count, remaining count and the venue's timestamp at the time of placement). It also says `"kalshi_requested_terms_rest_on": "issuer_signature"` and `"kalshi_placement_is_fill": false`.
 
 What this does not show:
 
 - The market, side, price and count are the issuer's signed record of the request. `params_sha256` commits to the request bytes, but the answer does not carry them, so the checker cannot compare the terms with the request itself.
-- A placement is not a fill. The counts are what the venue said when it accepted the order. The proof does not show a later fill, a cancel, the order's status or the venue's books.
-- `no_proof_held` means that no order proof is held for this receipt. It does not show that no order was placed.
+- A placement is not a fill. The counts are the issuer's record of the venue's reply when it accepted the order, and they rest on the issuer's signature too. The proof does not show a later fill, a cancel, the order's status or the venue's books.
+- `no_proof_held` means that this answer includes no order proof. It is not signed, and it does not show whether an order was placed.
 - The opening also carries identifiers of the issuer's own records, such as the connection row and the submitting token's id. Keep the answer private if those should not be shared.
 - The undisclosed decision named by the link is not verified, as for any order link.
 

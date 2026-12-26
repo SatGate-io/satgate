@@ -134,6 +134,7 @@ class RecordedProof(KalshiVectorTests):
         self.assertEqual(self.check(answer, strict=True), expected)
         self.assertIn("not a fill", expected["kalshi_order_limits"])
         self.assertIn("issuer's signature", expected["kalshi_order_limits"])
+        self.assertIn("rest on the same signature", expected["kalshi_order_limits"])
 
     def test_it_says_what_the_venue_reported(self):
         verdict = self.check(self.make(order="fixture-part-order", fill="1.00", remaining="1.00"))
@@ -288,7 +289,7 @@ class RecordedProof(KalshiVectorTests):
             "a commitment to other bytes": (note(opening_commitment=digest(b"other")), "kalshi_commitment_mismatch"),
             "a scope of another tenant": (scope(tenant="a0000000-0000-4000-8000-0000000000ff"), "invalid_kalshi_opening"),
             "a scope tenant that is not a uuid": (scope(tenant="tenant"), "invalid_kalshi_opening"),
-            "an account that is not the connection": (scope(account="other-account"), "invalid_kalshi_opening"),
+            "an account that is no id": (scope(account="two words"), "invalid_kalshi_opening"),
             "a site that is neither demo nor live": (scope(site="paper"), "invalid_kalshi_opening"),
             "a combo market": (scope(market="KXMVE-1"), "invalid_kalshi_opening"),
             "a creator that looks like a credential": (scope(creator="sgcap_abc"), "invalid_kalshi_opening"),
@@ -329,6 +330,7 @@ class RecordedProof(KalshiVectorTests):
             "a note naming another decision id": (parents(decision_id="k1-another"), "kalshi_parent_mismatch"),
             "a note naming another decision object": (parents(decision_object_hash=digest(b"another object")), "kalshi_parent_mismatch"),
             "a link made before its receipt": (link(issued_at="2025-12-31T23:59:59Z"), "kalshi_parent_mismatch"),
+            "a link from the future": (link(issued_at="2026-01-02T00:05:01Z"), "kalshi_parent_mismatch"),
             "a link of another receipt hash": (link(v1_receipt_hash=digest(b"other")), "link_parent_mismatch"),
             "a link of another issuer": (link(issuer=OTHER), "issuer_mismatch"),
         }
@@ -336,6 +338,30 @@ class RecordedProof(KalshiVectorTests):
         for name, (edit, code) in cases.items():
             with self.subTest(name):
                 self.refused(self.make(edit=edit), code)
+
+    def test_what_may_differ_is_accepted(self):
+        # The account and the connection are two fields; the clocks of signer and reader may be five minutes apart.
+        for name, edit in {
+            "an account that is not the connection":
+                lambda ctx: ctx["opening"]["dispatch"]["scope"].update(account="other-account"),
+            "a link five minutes ahead": lambda ctx: ctx["link"].update(issued_at="2026-01-02T00:05:00Z"),
+            "a note five minutes ahead": lambda ctx: ctx["note"].update(observed_at="2026-01-02T00:05:00Z"),
+        }.items():
+            with self.subTest(name):
+                verdict = self.check(self.make(edit=edit), strict=True)
+                self.assertIs(verdict.get("kalshi_order_proof_verified"), True, verdict)
+
+    def test_an_envelope_with_an_error_and_a_result_is_refused(self):
+        recorded = self.make()
+        plain = {k: v for k, v in recorded.items() if k != "kalshi_order_proof"}
+        for member in (recorded["kalshi_order_proof"], dict(state="no_proof_held")):
+            result = dict(structuredContent=dict(plain, kalshi_order_proof=member))
+            envelope = dict(jsonrpc="2.0", id=7, result=result)
+            self.assertTrue(self.check(envelope)["valid"])
+            self.refused(dict(envelope, error=dict(code=-32000, message="failed")), "invalid_input")
+        # An answer without the member gets what it always got.
+        old = dict(jsonrpc="2.0", id=7, result=dict(structuredContent=plain), error=dict(code=-32000, message="failed"))
+        self.assertEqual(self.check(old), self.check(plain))
 
     def test_a_link_that_names_another_decision(self):
         # Link and note are each signed and valid, and disagree on the decision.
@@ -387,15 +413,15 @@ class NoProofHeld(KalshiVectorTests):
         answer["kalshi_order_proof"] = dict(state="no_proof_held")
         return answer
 
-    def test_no_proof_held_says_that_it_does_not_show_that_no_order_was_placed(self):
+    def test_no_proof_held_says_that_it_does_not_show_whether_an_order_was_placed(self):
         answer = self.held_nothing()
         verdict = self.check(answer)
         self.assertEqual(verdict, dict(valid=True, public_pack_verified=True, private_order_receipts_verified=0,
                                        order_link_verified=True, linked_decision_content_verified=False,
                                        kalshi_order_proof_state="no_proof_held", kalshi_order_proof_verified=False,
                                        kalshi_no_proof_shows_no_order=False,
-                                       kalshi_order_note="No order proof is held for this receipt. This does not show "
-                                                         "that no order was placed."))
+                                       kalshi_order_note="This answer includes no order proof. That does not show "
+                                                         "whether an order was placed."))
         self.assertNotIn("kalshi_order", verdict)
         del answer["order_link"]
         self.assertEqual(self.check(answer)["kalshi_order_proof_state"], "no_proof_held")
