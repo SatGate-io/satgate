@@ -438,15 +438,26 @@ export class SatGateAgentClient {
     
     const costSats = (challenge.amount_sats as number) || (challenge.amount as number) || 0;
 
-    return withDeadline(this.timeout, new SatGateError('Paid request timed out'), async (signal) => {
-      const retryResponse = await this.send(url, { ...options, headers, signal });
+    const callerSignal = options.signal;
+    callerSignal?.throwIfAborted();
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort(callerSignal?.reason);
+    callerSignal?.addEventListener('abort', forwardAbort, { once: true });
+    const timeoutError = new SatGateError('Paid request timed out');
+    const timer = setTimeout(() => controller.abort(timeoutError), this.timeout);
+    try {
+      // Stop the deadline at headers, but keep caller cancellation through the body.
+      const retryResponse = await this.send(url, { ...options, headers, signal: controller.signal })
+        .finally(() => clearTimeout(timer));
       return {
         statusCode: retryResponse.status,
         headers: Object.fromEntries(retryResponse.headers.entries()),
         data: await withoutUrlInErrors(url, () => retryResponse.json()),
         cost: costSats,
       };
-    }, options.signal);
+    } finally {
+      callerSignal?.removeEventListener('abort', forwardAbort);
+    }
   }
   
   async request<T = unknown>(
