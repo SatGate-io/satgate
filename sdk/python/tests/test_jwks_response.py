@@ -1,5 +1,6 @@
 import gzip
 import json
+import zlib
 
 import pytest
 import requests
@@ -41,6 +42,20 @@ def test_caps_jwks_body(fetch, compressed):
 def test_accepts_json_at_the_limit(fetch):
     assert fetch(sized_json(LIMIT), "Application/JSON; charset=UTF-8") == {"keys": []}
     assert fetch(b'{"keys":[]}', "application/jwk-set+json") == {"keys": []}
+
+
+def test_accepts_supported_compressed_json(fetch):
+    assert fetch(gzip.compress(b'{"keys":[]}'), encoding="gzip") == {"keys": []}
+
+
+def test_rejects_unrequested_encoding(fetch):
+    with pytest.raises(SatGateError, match="Unsupported JWKS response encoding"):
+        fetch(zlib.compress(b'{"keys":[]}'), encoding="deflate")
+
+
+def test_rejects_invalid_gzip(fetch):
+    with pytest.raises(requests.exceptions.ContentDecodingError, match="Could not decode JWKS response"):
+        fetch(b"not gzip", encoding="gzip")
 
 
 @pytest.mark.parametrize("content_type", ["text/plain", None])

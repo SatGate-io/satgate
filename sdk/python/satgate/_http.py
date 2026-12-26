@@ -210,4 +210,5 @@ def send_without_credentials(
             timeout=timeout,
             auth=_NoAuth(),
             stream=stream,
+            headers={"Accept-Encoding": "gzip, identity"} if stream else None,
         )
