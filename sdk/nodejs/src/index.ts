@@ -86,6 +86,7 @@ export {
   NotFoundError,
   PaymentRequiredError,
   PaymentFailedError,
+  PaymentTimeoutError,
   BudgetExceededError,
   TokenExpiredError,
   DelegationError,
