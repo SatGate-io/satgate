@@ -61,7 +61,7 @@ func agentGet(gateway, token, path string) {
 	if resp.StatusCode >= 300 {
 		agentFailed(resp, out)
 	}
-	fmt.Println(string(out)) // a signed answer keeps its bytes
+	_, _ = os.Stdout.Write(out) // a signed answer keeps its bytes
 }
 
 func agentPost(gateway, token, path string, body []byte) {
@@ -82,7 +82,7 @@ func agentPost(gateway, token, path string, body []byte) {
 	if resp.StatusCode >= 300 {
 		agentFailed(resp, out)
 	}
-	fmt.Println(string(out)) // a signed answer keeps its bytes
+	_, _ = os.Stdout.Write(out) // a signed answer keeps its bytes
 }
 
 func agentFailed(resp *http.Response, body []byte) {

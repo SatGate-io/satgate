@@ -710,14 +710,7 @@ func cmdEvidencePack() {
 	}
 
 	// Create request manually to include X-Tenant-ID for proof export
-	endpoint := "/api/governance/evidence-pack"
-	u, err := url.Parse(cfg.CloudURL)
-	if err != nil {
-		fmt.Printf("❌ %v\n", errAddress)
-		os.Exit(1)
-	}
-	u.Path = endpoint
-	req, err := http.NewRequest("GET", u.String(), nil)
+	req, err := http.NewRequest("GET", gatewayAddress(cfg.CloudURL, "/api/governance/evidence-pack"), nil)
 	if err != nil {
 		fmt.Printf("❌ %v\n", errAddress)
 		os.Exit(1)

@@ -334,13 +334,48 @@ func TestGatewayAddress(t *testing.T) {
 	}
 }
 
-func TestAgentAnswerKeepsItsBytes(t *testing.T) {
-	const pack = `{"b":1,  "a":"<signed>"}`
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, pack) }))
+// An answer that can be signed is printed as it came, with or without a line
+// break at its end.
+func TestSignedAnswersKeepTheirBytes(t *testing.T) {
+	for _, pack := range []string{`{"b":1,  "a":"<signed>"}`, "{\"b\":1,  \"a\":\"<signed>\"}\n"} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, pack) }))
+		for _, args := range [][]string{{"proof", "export"}, {"agent", "pack", "one"}, {"agent", "policy", "--json", "{}"}, {"agent", "simulate", "--json", "{}"}, {"agent", "promote", "--json", "{}"}} {
+			out, err := runCLI(t, server.URL, []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + server.URL}, args...)
+			if err != nil || string(out) != pack {
+				t.Errorf("%v: %v\n%q", args, err, out)
+			}
+		}
+		server.Close()
+	}
+}
+
+func TestEveryCommandKeepsTheConfiguredPathAndQuery(t *testing.T) {
+	var asked string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if asked == "" { // status asks more than once
+			asked = r.RequestURI
+		}
+		_, _ = io.WriteString(w, `{"valid":true}`)
+	}))
 	defer server.Close()
-	out, err := runCLI(t, "", []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + server.URL}, "agent", "pack", "one")
-	if err != nil || string(out) != pack+"\n" {
-		t.Fatalf("%v\n%q", err, out)
+	for _, tc := range []struct {
+		path string
+		args []string
+	}{
+		{"/api/cloud/tenant/info", []string{"status"}},
+		{"/api/governance/evidence-pack", []string{"proof", "export"}},
+		{"/api/agent/pack/one", []string{"agent", "pack", "one"}},
+		{"/api/agent/policy", []string{"agent", "policy", "--json", "{}"}},
+		{"/api/cloud/tokens/validate", []string{"token", "validate", "sample-token-value"}},
+	} {
+		for _, form := range [][2]string{{"", ""}, {"/", ""}, {"/base", ""}, {"/base/", ""}, {"", "?key=a%2Fb+c"}, {"/base/", "?key=a%2Fb+c"}} {
+			asked = ""
+			address := server.URL + form[0] + form[1]
+			out, err := runCLI(t, address, []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + address}, tc.args...)
+			if want := strings.TrimRight(form[0], "/") + tc.path + form[1]; err != nil || asked != want {
+				t.Errorf("%v with %s%s: asked %s, want %s (%v)\n%s", tc.args, form[0], form[1], asked, want, err, out)
+			}
+		}
 	}
 }
 
