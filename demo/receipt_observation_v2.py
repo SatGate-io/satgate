@@ -4,15 +4,12 @@ import importlib.util
 from pathlib import Path
 import re
 
-import rfc8785
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
 # Resolve our own sibling, never an unrelated reader's cached import.
 _spec = importlib.util.spec_from_file_location('observation_decision_v2',
                                               Path(__file__).with_name('receipt_decision_v2.py'))
 d = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(d)
+rfc8785, InvalidSignature, Ed25519PublicKey = d.rfc8785, d.InvalidSignature, d.Ed25519PublicKey
 
 FIELDS = frozenset('''schema_version record_type binding_profile canonicalization hash_algorithm
 signature_algorithm record_id issuer issuer_kid observed_at decision_receipt_hash call_commitment
@@ -110,6 +107,9 @@ def fail(result, code):
 
 
 def verify(record, jwks=None, now=None, parent=None, opening=None, result_opening=None):
+    missing = d.missing_dependency_messages()
+    if missing:
+        return dict(failure('crypto_unavailable'), reasons=missing)
     result = failure('v2_schema_invalid')
     try:
         schema(record, now)

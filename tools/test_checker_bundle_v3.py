@@ -29,7 +29,8 @@ import test_x402_rail as x402
 TOOLS = Path(__file__).resolve().parent
 NEW, OLD = 'receipt-bundle-v3', 'unavailable-check-v1'
 # tools/ may gain checks after this release; the release stays as it was.
-CHANGED_SINCE = set()
+# Since this release: a missing package is said plainly instead of stopping the import.
+CHANGED_SINCE = {'verify_evidence_pack.py', 'verify_receipt_record.py', 'receipt_bundle_v2.py', 'receipt_decision_v2.py', 'receipt_observation_v2.py'}
 RANGE_WARNING = 'range_not_over_when_made'
 
 # The v2 guard, which also records any attempt to open a file of this repository's readers.

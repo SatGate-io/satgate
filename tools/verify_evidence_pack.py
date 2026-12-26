@@ -83,6 +83,19 @@ CRYPTO_MISSING_MESSAGE = (
     "Install it with: pip install 'cryptography>=42'"
 )
 DEFAULT_CLOCK_SKEW_SECONDS = 300
+
+RFC8785_MISSING_MESSAGE = "Signatures could not be checked because the Python package 'rfc8785' is not installed. Install it with: pip install rfc8785"
+
+
+def missing_dependency_messages():
+    messages = []
+    if Ed25519PublicKey is None:
+        messages.append(CRYPTO_MISSING_MESSAGE)
+    if rfc8785 is None:
+        messages.append(RFC8785_MISSING_MESSAGE)
+    return messages
+
+
 # BEGIN SHARED SECRET SCAN
 # Keep main's credential patterns unchanged in every distributed verifier.
 SECRET_PATTERNS = [
@@ -254,8 +267,10 @@ def sha256_receipt_hash(receipt: dict[str, Any]) -> str:
 
 
 def verify_ed25519_signature_with_public_key(receipt: dict[str, Any], public_key_value: str, reasons: list[str], reason_codes: list[str] | None, label: str) -> bool:
-    if Ed25519PublicKey is None:
-        add_reason(reasons, reason_codes, "crypto_unavailable", CRYPTO_MISSING_MESSAGE)
+    missing = missing_dependency_messages()
+    if missing:
+        for message in missing:
+            add_reason(reasons, reason_codes, "crypto_unavailable", message)
         return False
 
     signature_value = receipt.get("signature")
@@ -1063,11 +1078,15 @@ def is_bundle_input(value):
             and len({"manifest", "artifacts", "capsules"} & value.keys()) >= 2))
 
 
+def incompatible_bundle_args(args):
+    return (args.source.startswith(("http://", "https://")) or args.jwks_url
+            or getattr(args, "discover_jwks", False) or any(getattr(args, name, None) for name in
+                                                         ("opening_file", "parent_file", "result_opening_file")))
+
+
 def bundle_cli(pack, args, invalid_input=False):
     bundle = bundle_v2_module()
-    if (invalid_input or args.source.startswith(("http://", "https://")) or args.jwks_url
-            or getattr(args, "discover_jwks", False) or any(getattr(args, name, None) for name in
-                                                         ("opening_file", "parent_file", "result_opening_file"))):
+    if invalid_input or incompatible_bundle_args(args):
         return bundle.failure("v2_input_invalid")
     try:
         if getattr(args, "private_bundle", False):
@@ -1131,6 +1150,13 @@ def verify_pack(pack: dict[str, Any], jwks: dict[str, Any] | None = None, requir
     if opening is not None or parent is not None or result_opening is not None or (isinstance(pack, dict) and isinstance(pack.get("receipts"), list)
                                and any(isinstance(r, dict) and r.get("schema_version") == "satgate.receipt.v2" for r in pack["receipts"])):
         return decision_v2_module().failure("v2_unsupported_container")
+    missing = missing_dependency_messages()
+    if missing:
+        return {
+            "valid": False, "trusted_issuer_valid": False,
+            "protocol_profile": "issuer_jwks" if require_trusted_issuer else "artifact_integrity",
+            "reason_codes": ["crypto_unavailable"], "checks": {}, "summary": {}, "reasons": missing,
+        }
     try:
         validate_input_shapes(pack, jwks)
         return _verify_pack(pack, jwks, require_trusted_issuer, allow_mock, now, discover_jwks, jwks_source)
@@ -1527,7 +1553,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--result-opening-file", help="v2_result_opening_file")
     parser.add_argument("--private-bundle", action="store_true", help="v2_private_bundle")
     args = parser.parse_args(argv)
-    if args.private_bundle and Ed25519PublicKey is not None:
+    if args.private_bundle and (incompatible_bundle_args(args) or not missing_dependency_messages()):
         result = bundle_cli(None, args)
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0 if result["valid"] else 1
@@ -1535,13 +1561,13 @@ def main(argv: list[str] | None = None) -> int:
     if local_v2 and (args.source.startswith(("http://", "https://")) or args.jwks_url or args.discover_jwks):
         print(json.dumps(decision_v2_module().failure("v2_input_invalid"), sort_keys=True))
         return 1
-    if Ed25519PublicKey is None:
-        print(CRYPTO_MISSING_MESSAGE)
-        return CRYPTO_MISSING_EXIT
-
     try:
         if args.jwks_url and args.jwks_file:
             raise VerificationError("use either --jwks-url or --jwks-file, not both")
+        missing = missing_dependency_messages()
+        if missing:
+            print("\n".join(missing))
+            return CRYPTO_MISSING_EXIT
         pack, source_meta = load_source(args.source)
         if is_bundle_input(pack):
             result = bundle_cli(pack, args, source_meta.get("bundle_input_invalid", False))
