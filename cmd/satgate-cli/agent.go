@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 )
 
 func cmdAgent() {
@@ -46,13 +45,13 @@ func cmdAgent() {
 }
 
 func agentGet(gateway, token, path string) {
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(gateway, "/")+path, nil)
+	req, err := http.NewRequest(http.MethodGet, gatewayAddress(gateway, path), nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := send(http.DefaultClient, req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -60,21 +59,20 @@ func agentGet(gateway, token, path string) {
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		fmt.Println(withoutSecrets(resp, out))
-		os.Exit(1)
+		agentFailed(resp, out)
 	}
 	fmt.Println(string(out)) // a signed answer keeps its bytes
 }
 
 func agentPost(gateway, token, path string, body []byte) {
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(gateway, "/")+path, bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, gatewayAddress(gateway, path), bytes.NewReader(body))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := send(http.DefaultClient, req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -82,10 +80,18 @@ func agentPost(gateway, token, path string, body []byte) {
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		fmt.Println(withoutSecrets(resp, out))
-		os.Exit(1)
+		agentFailed(resp, out)
 	}
 	fmt.Println(string(out)) // a signed answer keeps its bytes
+}
+
+func agentFailed(resp *http.Response, body []byte) {
+	if text := withoutSecrets(resp, body); text != "" {
+		fmt.Println(text)
+	} else {
+		fmt.Fprintf(os.Stderr, "HTTP %d\n", resp.StatusCode)
+	}
+	os.Exit(1)
 }
 
 func mustRead(args []string) []byte {

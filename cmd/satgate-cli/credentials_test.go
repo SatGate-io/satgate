@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -115,8 +116,9 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 		{"validate", []string{"token", "validate", "sample-token-value"}},
 		{"status", []string{"status"}},
 	} {
-		for _, inAddress := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/%t", tc.name, inAddress), func(t *testing.T) {
+		for _, kind := range []string{"plain", "password", "query"} {
+			inAddress := kind == "password"
+			t.Run(tc.name+"/"+kind, func(t *testing.T) {
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					name, word, ok := r.BasicAuth()
 					sent := r.Header.Get("X-API-Key")
@@ -132,8 +134,11 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 					if ok != inAddress || ok && (name != user || word != password) {
 						t.Error("the address's user name and password did not reach the server")
 					}
+					if got := r.URL.Query().Get("key"); (got == "query word+2") != (kind == "query") {
+						t.Error("the address's query did not reach the server as it was configured")
+					}
 					w.WriteHeader(http.StatusForbidden)
-					_ = json.NewEncoder(w).Encode(map[string]any{"error": "refused", "slug": "acme", "plan": "plan " + sent, "seen": []string{
+					_ = json.NewEncoder(w).Encode(map[string]any{"error": "refused", "address": r.RequestURI, "referer": r.Referer(), "query": r.URL.Query().Get("key"), "slug": "acme", "plan": "plan " + sent, "seen": []string{
 						sent, r.Header.Get("X-API-Key"),
 						r.Header.Get("X-Admin-Token"), r.Header.Get("Authorization"), strings.TrimPrefix(r.Header.Get("Authorization"), "Basic "),
 						"user " + name, "word " + word, url.QueryEscape(word), url.PathEscape(word),
@@ -144,6 +149,9 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 				if inAddress {
 					address = strings.Replace(address, "http://", "http://"+url.UserPassword(user, password).String()+"@", 1)
 				}
+				if kind == "query" {
+					address += "/?key=query+word%2B2"
+				}
 				out, err := runCLI(t, address+`","api_key":"`+key, []string{"SATGATE_ADMIN_TOKEN=" + admin, "SATGATE_GATEWAY=" + address}, tc.args...)
 				want := `"error":"refused"`
 				if tc.name == "status" {
@@ -153,7 +161,7 @@ func TestFailedCommandsPrintNoCredential(t *testing.T) {
 					t.Fatalf("%v\n%s", err, out)
 				}
 				basic := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
-				for _, secret := range []string{admin, key, user, password, strings.TrimRight(basic, "="), url.QueryEscape(password), url.PathEscape(password)} {
+				for _, secret := range []string{admin, key, user, password, strings.TrimRight(basic, "="), url.QueryEscape(password), url.PathEscape(password), "query word", "query+word", "query%20word"} {
 					if strings.Contains(string(out), secret) {
 						t.Fatal("the output holds a credential")
 					}
@@ -218,19 +226,15 @@ func TestAFailedConnectionPrintsNoCredential(t *testing.T) {
 	}))
 	defer server.Close()
 	host := strings.TrimPrefix(server.URL, "http://")
-	refused, redirect, unreadable := "http://"+gone+": dial tcp", "http://"+host+": the redirect could not be followed", "the gateway address cannot be read"
+	refused, unreadable := "http://"+gone+": dial tcp", "the gateway address cannot be read"
 	for _, tc := range []struct{ name, address, location, want string }{
 		{"password", "http://gate-user:pass-word@" + gone, "", refused},
 		{"token alone", "http://pass-word@" + gone, "", refused},
 		{"query", "http://" + gone + "/?key=pass-word&rest=", "", refused},
 		{"no scheme", "gate-user:pass-word@" + gone, "", unreadable},
-		{"redirect to a closed port", "http://pass-word@" + host, "http://" + gone + "/pass-word?key=pass-word", redirect},
 		{"redirect that cannot be read", "http://pass-word@" + host, "http://pass-word%zz@" + host, "http://" + host + ": the request could not be completed"},
 	} {
 		for _, args := range [][]string{{"status"}, {"proof", "export"}, {"agent", "pack", "one"}, {"agent", "policy", "--json", "{}"}, {"token", "validate", "sample-token-value"}} {
-			if args[0] == "proof" && tc.location != "" {
-				continue // the export follows no redirect
-			}
 			t.Run(tc.name+"/"+args[0]+" "+args[len(args)-1], func(t *testing.T) {
 				location = tc.location
 				out, err := runCLI(t, tc.address, []string{"SATGATE_ADMIN_TOKEN=admin-word", "SATGATE_GATEWAY=" + tc.address}, args...)
@@ -255,23 +259,78 @@ func TestAFailedConnectionPrintsNoCredential(t *testing.T) {
 	}
 }
 
-// A redirect can change which credentials the last request carries.
-func TestCredentialsOfEveryRedirectAreRemoved(t *testing.T) {
-	var target string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/end" {
-			http.Redirect(w, r, target+"/end", http.StatusFound)
-			return
+// What a request carries goes to the configured gateway only.
+func TestNoCommandFollowsARedirect(t *testing.T) {
+	var arrived atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived.Add(1)
+		_, _ = io.WriteString(w, `{"valid":true,"slug":"other"}`)
+	}))
+	defer other.Close()
+	for _, args := range [][]string{{"status"}, {"proof", "export"}, {"agent", "pack", "one"}, {"agent", "policy", "--json", "{}"}, {"token", "validate", "sample-token-value"}} {
+		for _, code := range []int{301, 302, 303, 307, 308} {
+			for _, sameHost := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s %s/%d/%t", args[0], args[len(args)-1], code, sameHost), func(t *testing.T) {
+					arrived.Store(0)
+					var asked atomic.Int32
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						asked.Add(1)
+						target := "/moved"
+						if !sameHost {
+							target = strings.Replace(other.URL, "127.0.0.1", "localhost", 1) + "/moved"
+						}
+						http.Redirect(w, r, target+"?key=query-word", code)
+					}))
+					defer server.Close()
+					address := server.URL + "?key=query-word"
+					out, err := runCLI(t, address+`","api_key":"account-word`, []string{"SATGATE_ADMIN_TOKEN=admin-word", "SATGATE_GATEWAY=" + address}, args...)
+					if err == nil || !strings.Contains(string(out), fmt.Sprintf("HTTP %d", code)) {
+						t.Errorf("%v: %s", err, out)
+					}
+					if asked.Load() != 1 || arrived.Load() != 0 {
+						t.Errorf("the gateway was asked %d times, the other host %d times", asked.Load(), arrived.Load())
+					}
+					for _, secret := range []string{"query-word", "account-word", "admin-word", "sample-token-value"} {
+						if strings.Contains(string(out), secret) {
+							t.Errorf("the output holds %s", secret)
+						}
+					}
+				})
+			}
 		}
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"seen":"first-word"}`)
+	}
+}
+
+func TestStatusPrintsNoCredentialFromAGoodAnswer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"slug": "acme " + r.URL.Query().Get("key"), "plan": r.Header.Get("Authorization")})
 	}))
 	defer server.Close()
-	target = server.URL
-	address := strings.Replace(server.URL, "http://", "http://name:first-word@", 1)
-	out, err := runCLI(t, "", []string{"SATGATE_ADMIN_TOKEN=admin", "SATGATE_GATEWAY=" + address}, "agent", "pack", "one")
-	if err == nil || strings.TrimSpace(string(out)) != `{"seen":"[removed]"}` {
+	out, err := runCLI(t, server.URL+`/?key=query-word","api_key":"account-word`, nil, "status")
+	if err != nil || strings.Count(string(out), "[removed]") != 2 || strings.Contains(string(out), "-word") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestGatewayAddress(t *testing.T) {
+	for configured, want := range map[string]string{
+		"https://gw.example":              "https://gw.example/api/x",
+		"https://gw.example/":             "https://gw.example/api/x",
+		"https://gw.example/base/":        "https://gw.example/base/api/x",
+		"https://gw.example/base?key=a/b": "https://gw.example/base/api/x?key=a/b",
+	} {
+		if got := gatewayAddress(configured, "/api/x"); got != want {
+			t.Errorf("%s: got %s, want %s", configured, got, want)
+		}
+	}
+	req, err := http.NewRequest(http.MethodGet, "http://gw.example/?word-one&b=&c=word%2Dtwo;d=word%zz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seen := range []string{"word-one", "word%2Dtwo", "word-two", "word%zz"} {
+		if got := secretFilter(&http.Response{Request: req})("seen " + seen); got != "[removed]" {
+			t.Errorf("%s: %s", seen, got)
+		}
 	}
 }
 

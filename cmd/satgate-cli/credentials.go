@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 func readTokenFile(path string) string {
@@ -36,7 +37,7 @@ func readTokenFile(path string) string {
 // carries counts as a credential, so a new one is covered without a change here.
 var plainHeaders = map[string]bool{
 	"Accept": true, "Accept-Encoding": true, "Content-Length": true, "Content-Type": true,
-	"Referer": true, "User-Agent": true, "X-Satgate-Tenant": true, "X-Tenant-Id": true,
+	"User-Agent": true, "X-Satgate-Tenant": true, "X-Tenant-Id": true,
 }
 
 // printableAddress is a gateway address without what may be secret in it: the
@@ -51,14 +52,31 @@ func printableAddress(address string) string {
 
 var errAddress = errors.New("the gateway address cannot be read")
 
-// send makes the request. Go's own error quotes the whole address, with the
-// user name in it, and may quote what a server sent. The error returned here
-// holds only the scheme and host that were configured and a reason that comes
-// from the network, not from the server.
-func send(client *http.Client, req *http.Request) (*http.Response, error) {
+// gatewayAddress puts the path of a request behind the configured address and
+// keeps the query that address may have.
+func gatewayAddress(configured, path string) string {
+	configured, query, found := strings.Cut(configured, "?")
+	address := strings.TrimRight(configured, "/") + path
+	if found {
+		address += "?" + query
+	}
+	return address
+}
+
+// send makes the request and follows no redirect: what the request carries
+// goes to the configured gateway only. A timeout of zero is none.
+//
+// Go's own error quotes the whole address, with the user name in it, and may
+// quote what a server sent. The error returned here holds only the scheme and
+// host that were configured and a reason that comes from the network, not from
+// the server.
+func send(req *http.Request, timeout time.Duration) (*http.Response, error) {
 	if req.URL.Host == "" {
 		return nil, errAddress
 	}
+	client := &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	resp, err := client.Do(req)
 	if err == nil {
 		return resp, nil
@@ -68,51 +86,80 @@ func send(client *http.Client, req *http.Request) (*http.Response, error) {
 	if errors.As(err, &failed) {
 		var network net.Error
 		var certificate *tls.CertificateVerificationError
-		at, parseErr := url.Parse(failed.URL)
-		switch {
-		case parseErr != nil || at.Host != req.URL.Host:
-			reason = errors.New("the redirect could not be followed")
-		case errors.As(failed.Err, &network), errors.As(failed.Err, &certificate),
-			errors.Is(failed.Err, http.ErrSchemeMismatch), errors.Is(failed.Err, io.EOF):
+		if errors.As(failed.Err, &network) || errors.As(failed.Err, &certificate) ||
+			errors.Is(failed.Err, http.ErrSchemeMismatch) || errors.Is(failed.Err, io.EOF) {
 			reason = failed.Err
 		}
 	}
 	return nil, fmt.Errorf("%s %s://%s: %w", req.Method, req.URL.Scheme, req.URL.Host, reason)
 }
 
-// sentCredentials lists what the request behind an answer carried to prove who
-// sent it, in its headers and in its address, for each redirect it followed.
+// sentCredentials lists what the request behind an answer carried that can
+// prove who sent it: its headers, and the user name, password and query of its
+// address.
 func sentCredentials(resp *http.Response) []string {
+	if resp == nil || resp.Request == nil {
+		return nil
+	}
 	var sent []string
-	for resp != nil && resp.Request != nil {
-		req := resp.Request
-		for name, values := range req.Header {
-			if plainHeaders[http.CanonicalHeaderKey(name)] {
-				continue
-			}
-			for _, value := range values {
-				sent = append(sent, value)
-				if _, credential, ok := strings.Cut(value, " "); ok {
-					sent = append(sent, strings.TrimSpace(credential))
-				}
+	req := resp.Request
+	for name, values := range req.Header {
+		if plainHeaders[http.CanonicalHeaderKey(name)] {
+			continue
+		}
+		for _, value := range values {
+			sent = append(sent, value)
+			if _, credential, ok := strings.Cut(value, " "); ok {
+				sent = append(sent, strings.TrimSpace(credential))
 			}
 		}
-		if req.URL != nil && req.URL.User != nil {
-			name := req.URL.User.Username()
-			password, _ := req.URL.User.Password()
-			sent = append(sent, name, password) // net/http put both into Authorization, read above
+	}
+	if req.URL == nil {
+		return sent
+	}
+	if req.URL.User != nil {
+		password, _ := req.URL.User.Password()
+		sent = append(sent, req.URL.User.Username(), password) // net/http put both into Authorization, read above
+	}
+	for _, part := range strings.FieldsFunc(req.URL.RawQuery, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, value, _ := strings.Cut(part, "=")
+		if value == "" {
+			value = name // a token alone, without a name
 		}
-		resp = req.Response
+		sent = append(sent, value)
+		if plain, err := url.QueryUnescape(value); err == nil {
+			sent = append(sent, plain)
+		}
 	}
 	return sent
 }
 
+// secretFilter returns a function that replaces a text which holds a credential
+// the request carried, or one of the given secrets from its body.
+func secretFilter(resp *http.Response, inBody ...string) func(string) string {
+	var forms []string
+	for _, secret := range append(sentCredentials(resp), inBody...) {
+		// The padding at the end of a token can be spelled in several ways.
+		if secret = strings.TrimRight(secret, "="); secret != "" {
+			for _, form := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret)} {
+				forms = append(forms, strings.ToLower(form))
+			}
+		}
+	}
+	return func(text string) string {
+		for _, form := range forms {
+			if strings.Contains(strings.ToLower(text), form) {
+				return "[removed]"
+			}
+		}
+		return text
+	}
+}
+
 // withoutSecrets returns a server's JSON answer as text that can be printed:
-// a name or a text in it that holds a credential the request carried, or one
-// of the given secrets from its body, is replaced. An answer that is not JSON
-// gives "".
+// every name and text in it goes through secretFilter. An answer that is not
+// JSON gives "".
 func withoutSecrets(resp *http.Response, body []byte, inBody ...string) string {
-	secrets := append(sentCredentials(resp), inBody...)
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.UseNumber()
 	var answer any
@@ -122,23 +169,7 @@ func withoutSecrets(resp *http.Response, body []byte, inBody ...string) string {
 	if _, err := decoder.Token(); err != io.EOF {
 		return ""
 	}
-	var forms []string
-	for _, secret := range secrets {
-		// The padding at the end of a token can be spelled in several ways.
-		if secret = strings.TrimRight(secret, "="); secret != "" {
-			for _, form := range []string{secret, url.QueryEscape(secret), url.PathEscape(secret)} {
-				forms = append(forms, strings.ToLower(form))
-			}
-		}
-	}
-	clean := func(text string) string {
-		for _, form := range forms {
-			if strings.Contains(strings.ToLower(text), form) {
-				return "[removed]"
-			}
-		}
-		return text
-	}
+	clean := secretFilter(resp, inBody...)
 	var walk func(any) any
 	walk = func(v any) any {
 		switch x := v.(type) {

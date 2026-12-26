@@ -166,8 +166,9 @@ func cmdInit() {
 	cfg.TenantID = tenantInfo.TenantID
 
 	fmt.Println("✅")
-	fmt.Printf("   Tenant: %s\n", tenantInfo.Slug)
-	fmt.Printf("   Plan:   %s\n", tenantInfo.Plan)
+	clean := secretFilter(resp)
+	fmt.Printf("   Tenant: %s\n", clean(tenantInfo.Slug))
+	fmt.Printf("   Plan:   %s\n", clean(tenantInfo.Plan))
 
 	// Save config
 	configPath := getConfigPath()
@@ -207,10 +208,10 @@ func cmdStatus() {
 
 	fmt.Printf("\n  Cloud:    %s\n", printableAddress(cfg.CloudURL))
 	if slug, ok := info["slug"].(string); ok {
-		fmt.Printf("  Tenant:   %s\n", slug)
+		fmt.Printf("  Tenant:   %s\n", secretFilter(resp)(slug))
 	}
 	if plan, ok := info["plan"].(string); ok {
-		fmt.Printf("  Plan:     %s\n", plan)
+		fmt.Printf("  Plan:     %s\n", secretFilter(resp)(plan))
 	}
 
 	// Usage stats
@@ -338,7 +339,7 @@ func cmdMint() {
 	fmt.Println()
 
 	if policy, ok := mintResult["policy"].(string); ok {
-		fmt.Printf("  Policy:  %s\n", policy)
+		fmt.Printf("  Policy:  %s\n", secretFilter(exchangeResp, jwt)(policy))
 	}
 	if budget, ok := mintResult["budget"].(map[string]interface{}); ok {
 		if limit, ok := budget["limit"].(float64); ok {
@@ -630,13 +631,12 @@ func (p *wrapProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 // ── Helpers ──────────────────────────────────────────────────────
 
 func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Response, error) {
-	url := cfg.CloudURL + path
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
 	}
 
-	req, err := http.NewRequest(method, url, bodyReader)
+	req, err := http.NewRequest(method, gatewayAddress(cfg.CloudURL, path), bodyReader)
 	if err != nil {
 		return nil, errAddress
 	}
@@ -649,8 +649,7 @@ func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Respons
 		req.Header.Set("X-SatGate-Tenant", cfg.TenantID)
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	return send(client, req)
+	return send(req, 15*time.Second)
 }
 
 func getConfigPath() string {
@@ -729,12 +728,7 @@ func cmdEvidencePack() {
 		req.Header.Set("X-Admin-Token", token)
 	}
 
-	// A redirect is not the export: follow none, so the headers above only
-	// reach the configured gateway.
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := send(client, req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Printf("❌ %v\n", err)
 		os.Exit(1)
