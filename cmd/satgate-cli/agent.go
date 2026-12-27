@@ -85,10 +85,15 @@ func agentPost(gateway, token, path string, body []byte) {
 	_, _ = os.Stdout.Write(out) // a signed answer keeps its bytes
 }
 
+// agentFailed prints what the gateway said and exits. It gives the HTTP code
+// when there is nothing to print, and always for a redirect, which is not
+// followed: its body need not say that the address has moved.
 func agentFailed(resp *http.Response, body []byte) {
-	if text := withoutSecrets(resp, body); text != "" {
+	text := withoutSecrets(resp, body)
+	if text != "" {
 		fmt.Println(text)
-	} else {
+	}
+	if text == "" || resp.StatusCode < 400 {
 		fmt.Fprintf(os.Stderr, "HTTP %d\n", resp.StatusCode)
 	}
 	os.Exit(1)

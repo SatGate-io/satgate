@@ -269,17 +269,24 @@ func TestNoCommandFollowsARedirect(t *testing.T) {
 	defer other.Close()
 	for _, args := range [][]string{{"status"}, {"proof", "export"}, {"agent", "pack", "one"}, {"agent", "policy", "--json", "{}"}, {"token", "validate", "sample-token-value"}} {
 		for _, code := range []int{301, 302, 303, 307, 308} {
-			for _, sameHost := range []bool{false, true} {
-				t.Run(fmt.Sprintf("%s %s/%d/%t", args[0], args[len(args)-1], code, sameHost), func(t *testing.T) {
+			for _, way := range []struct {
+				sameHost bool
+				body     string
+			}{{false, ""}, {true, ""}, {false, "{}"}, {true, `{"error":"moved"}`}} {
+				t.Run(fmt.Sprintf("%s %s/%d/%t/%s", args[0], args[len(args)-1], code, way.sameHost, way.body), func(t *testing.T) {
 					arrived.Store(0)
 					var asked atomic.Int32
 					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						asked.Add(1)
 						target := "/moved"
-						if !sameHost {
+						if !way.sameHost {
 							target = strings.Replace(other.URL, "127.0.0.1", "localhost", 1) + "/moved"
 						}
+						if way.body != "" {
+							w.Header().Set("Content-Type", "application/json") // http.Redirect then writes no page of its own
+						}
 						http.Redirect(w, r, target+"?key=query-word", code)
+						_, _ = io.WriteString(w, way.body)
 					}))
 					defer server.Close()
 					address := server.URL + "?key=query-word"
