@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 )
 
 func cmdAgent() {
@@ -46,44 +45,58 @@ func cmdAgent() {
 }
 
 func agentGet(gateway, token, path string) {
-	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(gateway, "/")+path, nil)
+	req, err := http.NewRequest(http.MethodGet, gatewayAddress(gateway, path), nil)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(out))
 	if resp.StatusCode >= 300 {
-		os.Exit(1)
+		agentFailed(resp, out)
 	}
+	_, _ = os.Stdout.Write(out) // a signed answer keeps its bytes
 }
 
 func agentPost(gateway, token, path string, body []byte) {
-	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(gateway, "/")+path, bytes.NewReader(body))
+	req, err := http.NewRequest(http.MethodPost, gatewayAddress(gateway, path), bytes.NewReader(body))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(os.Stderr, errAddress)
 		os.Exit(1)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Admin-Token", token)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	fmt.Println(string(out))
 	if resp.StatusCode >= 300 {
-		os.Exit(1)
+		agentFailed(resp, out)
 	}
+	_, _ = os.Stdout.Write(out) // a signed answer keeps its bytes
+}
+
+// agentFailed prints what the gateway said and exits. It gives the HTTP code
+// when there is nothing to print, and always for a redirect, which is not
+// followed: its body need not say that the address has moved.
+func agentFailed(resp *http.Response, body []byte) {
+	text := withoutSecrets(resp, body)
+	if text != "" {
+		fmt.Println(text)
+	}
+	if text == "" || resp.StatusCode < 400 {
+		fmt.Fprintf(os.Stderr, "HTTP %d\n", resp.StatusCode)
+	}
+	os.Exit(1)
 }
 
 func mustRead(args []string) []byte {
@@ -130,7 +143,9 @@ func agentVerify(args []string) {
 	if jwks := os.Getenv("SATGATE_JWKS"); jwks != "" {
 		cmdArgs = append(cmdArgs, "--jwks-file", jwks, "--require-trusted-issuer")
 	}
-	out, err := exec.Command("python3", cmdArgs...).CombinedOutput()
+	cmd := exec.Command("python3", cmdArgs...)
+	cmd.Env = withoutTokenEnv(os.Environ())
+	out, err := cmd.CombinedOutput()
 	fmt.Print(string(out))
 	if err != nil {
 		os.Exit(1)

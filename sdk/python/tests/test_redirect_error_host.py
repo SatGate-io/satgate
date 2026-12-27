@@ -1,9 +1,7 @@
 """Redirect errors name only the host and port of the request URL.
 
 RedirectRefusedError.host and its message are derived from the URL the
-request was sent to, with user information, path and query removed. This
-holds for LNDWallet, whose host string is configured by the caller and may
-contain any of these, for the gateway clients, and for the helper itself.
+request was sent to, with path and query removed.
 """
 
 import logging
@@ -15,6 +13,7 @@ from test_lnd_wallet_tls import _make_cert
 
 from satgate import (
     RedirectRefusedError,
+    RequestUrlRefusedError,
     SatGateAgentClient,
     SatGateClient,
     SatGateError,
@@ -74,7 +73,7 @@ LND_HOSTS = {
 
 @pytest.mark.parametrize("operation", ["get_balance", "pay_invoice"])
 @pytest.mark.parametrize("shape", sorted(LND_HOSTS))
-def test_lnd_redirect_error_omits_userinfo_path_and_query_of_configured_host(
+def test_lnd_refusal_names_only_the_host_and_port(
     redirecting, cert_pair, shape, operation
 ):
     cert, _ = cert_pair
@@ -84,20 +83,26 @@ def test_lnd_redirect_error_omits_userinfo_path_and_query_of_configured_host(
         macaroon_hex=MACAROON_HEX,
         tls_cert_path=str(cert),
     )
-    with pytest.raises(RedirectRefusedError) as exc:
+    error_type = RedirectRefusedError if shape == "path_and_query" else RequestUrlRefusedError
+    with pytest.raises(error_type) as exc:
         if operation == "pay_invoice":
             wallet.pay_invoice("lnbc1")
         else:
             wallet.get_balance()
-    _assert_host_only(exc.value, origin.port)
-    assert len(origin.requests) == 1
+    if error_type is RedirectRefusedError:
+        _assert_host_only(exc.value, origin.port)
+        assert len(origin.requests) == 1
+    else:
+        assert exc.value.host == f"127.0.0.1:{origin.port}"
+        assert all(part not in str(exc.value) for part in FORBIDDEN)
+        assert origin.requests == []
 
 
-def test_lnd_tls_error_and_insecure_warning_omit_userinfo_path_and_query(
+def test_lnd_tls_error_and_insecure_warning_omit_path_and_query(
     redirecting, tmp_path, caplog
 ):
     origin = redirecting()
-    host = LND_HOSTS["userinfo_path_and_query"](origin.port)
+    host = LND_HOSTS["path_and_query"](origin.port)
     other_cert, _ = _make_cert(tmp_path, "other")
     wallet = LNDWallet(
         host=host, macaroon_hex=MACAROON_HEX, tls_cert_path=str(other_cert)
@@ -121,7 +126,7 @@ def test_helper_redirect_error_names_only_host_and_port_of_request_url(
     redirecting, use_session, status
 ):
     origin = redirecting(status)
-    url = f"https://{USER}:{PASSWORD}@127.0.0.1:{origin.port}{CFG_PATH}?{CFG_QUERY}"
+    url = f"https://127.0.0.1:{origin.port}{CFG_PATH}?{CFG_QUERY}"
     session = requests.Session() if use_session else None
     with pytest.raises(RedirectRefusedError) as exc:
         send_without_redirects(
@@ -147,11 +152,11 @@ def test_request_host_keeps_only_host_and_written_port():
 
 
 @pytest.mark.parametrize("client", ["agent", "admin"])
-def test_gateway_redirect_error_omits_userinfo_path_and_query_of_gateway_url(
+def test_gateway_redirect_error_omits_path_and_query_of_gateway_url(
     redirecting, client
 ):
     origin = redirecting()
-    base = f"https://{USER}:{PASSWORD}@127.0.0.1:{origin.port}{CFG_PATH}"
+    base = f"https://127.0.0.1:{origin.port}{CFG_PATH}"
     with pytest.raises(RedirectRefusedError) as exc:
         if client == "agent":
             agent = SatGateAgentClient(gateway_url=base, token="cap-0123")
@@ -164,9 +169,7 @@ def test_gateway_redirect_error_omits_userinfo_path_and_query_of_gateway_url(
 # --- Reviewer cases --------------------------------------------------------
 
 
-# Reviewer case: an LND host configured with user information, answered with
-# a 302, gives an error with neither the user name nor the password in it.
-def test_reviewer_lnd_redirect_error_has_no_url_user_information(
+def test_lnd_url_refusal_has_no_url_user_information(
     redirecting, cert_pair
 ):
     cert, _ = cert_pair
@@ -176,18 +179,13 @@ def test_reviewer_lnd_redirect_error_has_no_url_user_information(
         macaroon_hex=MACAROON_HEX,
         tls_cert_path=str(cert),
     )
-    try:
+    with pytest.raises(RequestUrlRefusedError) as exc:
         wallet.get_balance()
-    except SatGateError as err:
-        assert USER not in str(err) and PASSWORD not in str(err)
-    else:
-        raise AssertionError("redirect was not refused")
+    assert USER not in str(exc.value) and PASSWORD not in str(exc.value)
+    assert origin.requests == []
 
 
-# Reviewer case: with a long random password in the LND host, the refusal is
-# a RedirectRefusedError whose host is exactly 127.0.0.1:<port> and whose
-# message does not contain the password.
-def test_reviewer_lnd_redirect_error_host_is_exactly_host_and_port(
+def test_lnd_url_refusal_host_is_exactly_host_and_port(
     redirecting, cert_pair
 ):
     cert, _ = cert_pair
@@ -198,7 +196,8 @@ def test_reviewer_lnd_redirect_error_host_is_exactly_host_and_port(
         macaroon_hex=MACAROON_HEX,
         tls_cert_path=str(cert),
     )
-    with pytest.raises(RedirectRefusedError) as exc:
+    with pytest.raises(RequestUrlRefusedError) as exc:
         wallet.get_balance()
     assert exc.value.host == f"127.0.0.1:{origin.port}"
     assert password not in str(exc.value)
+    assert origin.requests == []
