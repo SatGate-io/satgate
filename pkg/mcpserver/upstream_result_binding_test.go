@@ -74,23 +74,24 @@ func TestUpstreamResultResponseNameOracle(t *testing.T) {
 		}
 	}
 	// AllocsPerRun counts the whole process, so work that an earlier test left
-	// running can add to a batch. A matcher that allocates does so in every
-	// batch: the lowest count over a few tries is its own.
-	allocs := testing.AllocsPerRun(1, func() { matchReplyFields(keys) })
+	// running can add to a try. Each try counts ten batches in a row, so an
+	// allocation in only some of them is seen; the lowest count is the matcher's.
+	tenBatches := func() {
+		for range 10 {
+			for _, key := range keys {
+				responseReplyField(key)
+			}
+		}
+	}
+	allocs := testing.AllocsPerRun(1, tenBatches)
 	for try := 0; allocs != 0 && try < 100; try++ {
 		time.Sleep(time.Millisecond)
-		allocs = math.Min(allocs, testing.AllocsPerRun(1, func() { matchReplyFields(keys) }))
+		allocs = math.Min(allocs, testing.AllocsPerRun(1, tenBatches))
 	}
 	if allocs != 0 {
-		t.Errorf("field matching allocated at least %v times in every batch", allocs)
+		t.Errorf("field matching allocated at least %v times in every ten batches", allocs)
 	}
 	t.Logf("compared %d names with encoding/json", len(keys))
-}
-
-func matchReplyFields(keys []replyName) {
-	for _, key := range keys {
-		responseReplyField(key)
-	}
 }
 
 func TestUpstreamResultMemberBinding(t *testing.T) {
