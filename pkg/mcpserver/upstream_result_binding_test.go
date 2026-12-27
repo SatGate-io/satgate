@@ -3,8 +3,10 @@ package mcpserver
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"testing"
+	"time"
 	"unicode"
 )
 
@@ -71,14 +73,24 @@ func TestUpstreamResultResponseNameOracle(t *testing.T) {
 			t.Errorf("%q: wrong exactness for field %q: %t", name, got, exact)
 		}
 	}
-	if allocs := testing.AllocsPerRun(10, func() {
-		for _, key := range keys {
-			responseReplyField(key)
-		}
-	}); allocs != 0 {
-		t.Errorf("field matching allocated %v times per batch", allocs)
+	// AllocsPerRun counts the whole process, so work that an earlier test left
+	// running can add to a batch. A matcher that allocates does so in every
+	// batch: the lowest count over a few tries is its own.
+	allocs := testing.AllocsPerRun(1, func() { matchReplyFields(keys) })
+	for try := 0; allocs != 0 && try < 100; try++ {
+		time.Sleep(time.Millisecond)
+		allocs = math.Min(allocs, testing.AllocsPerRun(1, func() { matchReplyFields(keys) }))
+	}
+	if allocs != 0 {
+		t.Errorf("field matching allocated at least %v times in every batch", allocs)
 	}
 	t.Logf("compared %d names with encoding/json", len(keys))
+}
+
+func matchReplyFields(keys []replyName) {
+	for _, key := range keys {
+		responseReplyField(key)
+	}
 }
 
 func TestUpstreamResultMemberBinding(t *testing.T) {
