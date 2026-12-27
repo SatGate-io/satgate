@@ -4,10 +4,23 @@ from datetime import datetime, timezone, timedelta
 import hashlib
 import json
 import re
+import sys
+from pathlib import Path
 
-import rfc8785
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+# These modules can also be imported without the CLI setting up its vendor path.
+_vendor = Path(__file__).resolve().parent / '_vendor'
+if _vendor.is_dir():
+    sys.path.insert(0, str(_vendor))
+try:
+    import rfc8785
+except ImportError:
+    rfc8785 = None
+try:
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+except ImportError:
+    InvalidSignature = Exception
+    Ed25519PublicKey = None
 
 SCHEMA = 'satgate.receipt.v2'
 PROFILE = 'satgate.binding_only.v1'
@@ -187,6 +200,19 @@ def envelope(opening):
     return result
 
 
+CRYPTO_MISSING_MESSAGE = "Signatures could not be checked because the Python package 'cryptography' is not installed. Install it with: pip install 'cryptography>=42'"
+RFC8785_MISSING_MESSAGE = "Signatures could not be checked because the Python package 'rfc8785' is not installed. Install it with: pip install rfc8785"
+
+
+def missing_dependency_messages():
+    messages = []
+    if Ed25519PublicKey is None:
+        messages.append(CRYPTO_MISSING_MESSAGE)
+    if rfc8785 is None:
+        messages.append(RFC8785_MISSING_MESSAGE)
+    return messages
+
+
 def failure(code):
     return {'valid': False, 'trusted_issuer_valid': False, 'reason_codes': [code], 'reasons': [code],
             'checks': {}, 'summary': {}, 'call_binding': 'not_checked',
@@ -195,6 +221,9 @@ def failure(code):
 
 
 def verify(receipt, jwks=None, now=None, opening=None, **unused):
+    missing = missing_dependency_messages()
+    if missing:
+        return dict(failure('crypto_unavailable'), reasons=missing)
     result = failure('v2_schema_invalid')
     try:
         schema(receipt, now)

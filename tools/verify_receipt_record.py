@@ -143,6 +143,11 @@ def verify_manifest_signature(manifest: dict[str, Any], jwks: dict[str, Any] | N
     """The manifest is signed over its canonical form without manifest_hash and
     signature, with its own key (found by issuer_kid). Also used for truncation
     terminals, whose signing payload and hash field are identical to E3's."""
+    missing = vep.missing_dependency_messages()
+    if missing:
+        for message in missing:
+            p.problem("manifest_signature", "crypto_unavailable", message)
+        return
     p.check("manifest_signature")
     if manifest.get("canonicalization") != vep.SUPPORTED_CANONICALIZATION or manifest.get("hash_algorithm") != "sha256" or manifest.get("signature_algorithm") != "ed25519":
         p.problem("manifest_signature", "manifest_unsupported_algorithm", "the manifest must be jcs-rfc8785, sha256 and ed25519")
@@ -166,9 +171,6 @@ def verify_manifest_signature(manifest: dict[str, Any], jwks: dict[str, Any] | N
         if not isinstance(key_value, str) or not key_value:
             p.problem("manifest_signature", "manifest_key_missing", "no JWKS key matched and the manifest carries no embedded public key")
             return
-    if vep.Ed25519PublicKey is None:
-        p.problem("manifest_signature", "crypto_unavailable", vep.CRYPTO_MISSING_MESSAGE)
-        return
     signature = manifest.get("signature")
     try:
         if not isinstance(signature, str) or not signature.startswith("ed25519:"):
@@ -252,6 +254,13 @@ def bundle_input(text):
         return candidate, True
 
 
+def unavailable(messages):
+    p = Problems()
+    for message in messages:
+        p.problem("manifest_signature", "crypto_unavailable", message)
+    return dict(finish(p, 0, [], 0, 0), status="unavailable", summary="\n".join(messages))
+
+
 def verify_record(
     text: str,
     jwks: dict[str, Any] | None = None,
@@ -259,6 +268,9 @@ def verify_record(
     allow_mock: bool = False,
     now: str | None = None,
 ) -> dict[str, Any]:
+    missing = vep.missing_dependency_messages()
+    if missing:
+        return unavailable(missing)
     bundle, invalid_input = bundle_input(text)
     if bundle is not None:
         reader = vep.bundle_v2_module()
@@ -527,8 +539,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--now", help="RFC3339 time to use for temporal checks (tests/reproducibility)")
     parser.add_argument("--private-bundle", action="store_true", help="v2_private_bundle")
     args = parser.parse_args(argv)
-    if vep.Ed25519PublicKey is None:
-        print(vep.CRYPTO_MISSING_MESSAGE)
+    missing = vep.missing_dependency_messages()
+    if missing:
+        print("\n".join(missing))
         return vep.CRYPTO_MISSING_EXIT
     if args.private_bundle:
         result = vep.bundle_cli(None, args)

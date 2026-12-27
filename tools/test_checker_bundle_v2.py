@@ -20,7 +20,9 @@ FILES = {
     'SHA256SUMS',
 }
 # tools/ has gained checks since this release; the release stays as it was.
-CHANGED_SINCE = {'verify_evidence_pack.py', 'verify_receipt_record.py', 'VERIFIER-CONTRACT.md'}
+# The V2 modules too: a missing package is now said plainly instead of stopping the import.
+CHANGED_SINCE = {'verify_evidence_pack.py', 'verify_receipt_record.py', 'VERIFIER-CONTRACT.md',
+                 'receipt_bundle_v2.py', 'receipt_decision_v2.py', 'receipt_observation_v2.py'}
 
 # Run the same script and arguments as python3, recording a network attempt even
 # if verification code were to catch the audit-hook exception.
