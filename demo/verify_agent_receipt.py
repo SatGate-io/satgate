@@ -294,8 +294,15 @@ def kalshi_state(member):
     return member["state"]
 
 
+def unavailable(messages):
+    return {"valid": False, "reason_codes": ["crypto_unavailable"], "reasons": messages}
+
+
 def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, verify_pack=evidence.verify_pack):
     """Authenticate the disclosed artifacts, never the undisclosed v2 object or a fill."""
+    missing = evidence.missing_dependency_messages()
+    if missing:
+        return unavailable(missing)
     try:
         require(isinstance(value, dict) and isinstance(jwks, dict), "invalid_input")
         failed = value.get("jsonrpc") == "2.0" and value.get("error") is not None
@@ -350,6 +357,9 @@ def verify(value, jwks, *, now=None, allow_mock=False, require_order=False, veri
 def cli_result(source, jwks_file, *, now=None, allow_mock=False, require_order=False, verify_pack=evidence.verify_pack):
     try:
         require(jwks_file and not any("://" in path for path in (source, jwks_file)), "local_files_required")
+        missing = evidence.missing_dependency_messages()
+        if missing:
+            return unavailable(missing)
         if source == "-":
             raw = sys.stdin.buffer.read(MAX_ANSWER_BYTES + 1)
         else:
@@ -371,6 +381,9 @@ def main(argv=None):
     parser.add_argument("--now", help="override verification time for reproducibility")
     args = parser.parse_args(argv)
     result = cli_result(args.source, args.jwks_file, now=args.now, require_order=args.require_order)
+    if result.get("reason_codes") == ["crypto_unavailable"]:
+        print("\n".join(result["reasons"]))
+        return 3
     print(json.dumps(result, indent=2, sort_keys=True))
     return 0 if result["valid"] else 1
 

@@ -337,7 +337,9 @@ class ReaderCompatibility(unittest.TestCase):
         expected = {PACK_READERS[name].with_name(filename) for name in V2_PACK_READERS}
         self.assertEqual(set(ROOT.rglob(filename)), expected)
         reference = (ROOT / 'tools' / filename).read_bytes()
-        for path in expected:
+        # Released bundles are byte-pinned independently above; the matrices
+        # below compare behavior without requiring a rewrite of those releases.
+        for path in (ROOT / 'demo' / filename, ROOT / 'tools' / filename):
             self.assertEqual(path.read_bytes(), reference, path.relative_to(ROOT))
 
     def test_v2_decision_matrix(self):

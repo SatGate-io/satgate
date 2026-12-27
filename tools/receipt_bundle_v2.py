@@ -4,15 +4,12 @@ import importlib.util
 from pathlib import Path
 import re
 
-import rfc8785
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-
 _spec = importlib.util.spec_from_file_location('bundle_observation_v2',
                                               Path(__file__).with_name('receipt_observation_v2.py'))
 o = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(o)
 d = o.d
+rfc8785, InvalidSignature, Ed25519PublicKey = d.rfc8785, d.InvalidSignature, d.Ed25519PublicKey
 
 SCHEMA = 'satgate.receipt_bundle.v2'
 MANIFEST_SCHEMA = 'satgate.receipt_bundle_manifest.v2'
@@ -222,6 +219,9 @@ def check_records(man, start, end, records, openings, jwks, now):
 
 
 def verify(bundle, jwks=None, now=None):
+    missing = d.missing_dependency_messages()
+    if missing:
+        return dict(verdict('unavailable', ['crypto_unavailable']), reasons=missing)
     try:
         man, start, end = manifest_schema(bundle, now)
     except INPUT_ERRORS:
