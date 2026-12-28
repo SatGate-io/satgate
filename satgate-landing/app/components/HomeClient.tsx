@@ -26,21 +26,23 @@ const LandingPage = () => {
           {/* Left: Copy */}
           <div>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-900/30 border border-purple-500/30 text-purple-300 text-xs font-mono mb-6">
-              <Zap size={12} /> AI within limits
+              <Zap size={12} /> The economic firewall for AI agents
             </div>
             <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight mb-6">
-              An economic firewall<br/>
-              <span className="sr-only"> </span><span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-pink-400 to-cyan-400">
-                for AI agents.
+              Intelligence without{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-pink-400 to-cyan-400">
+                unlimited authority.
               </span>
             </h1>
-            {/* PL1b, owner approved 2026-11-14. */}
-            <p className="text-2xl font-semibold text-white mb-4 max-w-lg leading-snug">Any agent. Any platform. Signed receipts anyone can check.</p>
-            <p className="text-xl text-gray-400 mb-4 max-w-lg leading-relaxed">
-              Keep your AI agents within budget on the paid services they use. Make external agents pay before they use yours. SatGate signs a receipt when it refuses an agent over a budget, a missing payment or a tool permission, and when an agent spends from a budget in Control.
-            </p>
+            <p className="text-2xl font-semibold text-white mb-4 max-w-lg leading-snug">Let your agents act on money without handing them your accounts.</p>
+            <ul className="list-disc pl-6 space-y-2 text-xl text-gray-400 mb-4 max-w-lg leading-relaxed">
+              <li>Your agents never receive your broker or payment credentials.</li>
+              <li>Limits are enforced outside the AI, so an agent can&apos;t talk its way past them.</li>
+              <li>Pause or revoke any agent from your phone.</li>
+              <li>Every governed action gets a signed receipt you can check yourself.</li>
+            </ul>
             <p className="text-lg text-gray-500 mb-8 max-w-lg leading-relaxed">
-              Each time an agent uses a service, SatGate checks it first. (Developers call these services APIs.) Your own agents stop when their budget runs out. External agents pay on the routes you choose, so abusing your API gets expensive, and paying never gets them past your access rules.
+              Any agent. Bounded authority. One economic policy.
             </p>
             <div className="flex flex-wrap gap-4">
               <a href="https://cloud.satgate.io/cloud/signup" target="_blank" rel="noopener noreferrer" className="bg-gradient-to-r from-purple-600 to-cyan-600 hover:from-purple-500 hover:to-cyan-500 text-white px-8 py-3 rounded-lg font-bold transition flex items-center gap-2 shadow-lg shadow-purple-500/20">
@@ -622,6 +624,7 @@ export function SiteFooter({ children }: { children?: React.ReactNode }) {
               <h4 className="mb-4 font-bold text-white">Company</h4>
               <ul className="space-y-2 text-sm text-gray-500">
                 <li><Link href="/why" className="hover:text-white transition">Why SatGate</Link></li>
+                <li><Link href="/about" className="hover:text-white transition">About</Link></li>
                 <li><Link href="/design-partners" className="hover:text-white transition">Design Partners</Link></li>
                 <li><Link href="/security" className="hover:text-white transition">Security</Link></li>
                 <li><Link href="/terms" className="hover:text-white transition">Terms</Link></li>

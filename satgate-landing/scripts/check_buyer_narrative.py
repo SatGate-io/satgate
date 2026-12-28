@@ -41,9 +41,9 @@ REQUIRED = {
         "signed receipts for budget spends and for refusals over a budget, a missing payment or a tool permission",
     ],
     "app/components/HomeClient.tsx": [
-        "Keep your AI agents within budget on the paid services they use. Make external agents pay before they use yours.",
+        "Let your agents act on money without handing them your accounts.",
         "You set the rules. SatGate enforces them on every request.",
-        "AI within limits",
+        "The economic firewall for AI agents",
     ],
     "app/policy-to-proof/page.tsx": [
         "From policy to proof for agentic API access.",

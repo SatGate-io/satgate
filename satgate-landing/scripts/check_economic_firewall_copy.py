@@ -6,8 +6,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {
     "app/components/HomeClient.tsx": [
-        "AI within limits", "An economic firewall",
-        "for AI agents.", "External agents: access and payment", "Your agents: budgets", "Admit",
+        "The economic firewall for AI agents", "Intelligence without", "unlimited authority.",
+        "Let your agents act on money without handing them your accounts.",
+        "Every governed action gets a signed receipt you can check yourself.",
+        "External agents: access and payment", "Your agents: budgets", "Admit",
         "Receipts anyone can check", "makes abuse more expensive",
         "Paying never gets an agent past your access rules", "Control, Admit and Observe all sign receipts.",
     ],
