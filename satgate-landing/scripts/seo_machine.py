@@ -36,6 +36,9 @@ RECOMMENDED_META = {
  '/blog/http-402-payment-required-use-cases': {
    'title': 'HTTP 402 Payment Required: Meaning and API Examples',
    'description': 'Learn what HTTP 402 Payment Required means, why it is reserved in the HTTP standard, and how paid APIs and AI agents use it with L402.'},
+ '/blog/ai-spend-governance': {
+   'title': 'AI Cost Governance: Enforce Budgets Before the Call',
+   'description': 'AI cost governance software for agent spend. SatGate enforces the budget before the API call and signs a receipt for each allow or refusal.'},
  '/blog/macaroon-tokens-vs-api-keys': {
    'title': 'Macaroon Tokens vs API Keys for Agent Access',
    'description': 'Compare macaroon tokens and API keys for scoped authorization, delegated access, and safer AI agent permissions.'},
