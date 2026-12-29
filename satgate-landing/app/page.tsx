@@ -32,7 +32,7 @@ const controls = [
   {
     icon: Gauge,
     title: 'Hard dollar limits',
-    text: 'Set the most your agent can trade per order, per day and per week. An order over a limit is refused before it reaches your broker.',
+    text: 'Set dollar limits per order, per day and per week. An order over a limit is refused before it reaches your broker.',
   },
   {
     icon: Hand,
@@ -53,7 +53,7 @@ const controls = [
 
 const steps = [
   { title: 'Connect your account', text: "Sign in on Robinhood's own page, or add your own Kalshi API key." },
-  { title: 'Set your limits', text: 'Choose what the agent can do and how much it can trade.' },
+  { title: 'Set your limits', text: 'Choose what the agent can do and set its dollar limits.' },
   { title: 'Connect your agent', text: 'Each agent gets its own access to SatGate, never your broker login.' },
 ];
 
