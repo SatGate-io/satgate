@@ -70,7 +70,7 @@ curl -fsS https://satgate.io${threeSignaturesFile} -o signatures.json
 ./pq-receipt-check --issuer https://api.satgate.io \\
   --receipt receipt.json --signatures signatures.json`}</code></pre>
           <p className="mt-5 max-w-3xl leading-7 text-gray-300">
-            All three lines should say <code>valid</code>. Change any value in <code>receipt.json</code> and run it again: they say <code>invalid</code>. For your own receipts, download the signatures file from the receipt&apos;s page in your dashboard.
+            All three lines should say <code>valid</code>. Change any value in <code>receipt.json</code> and run it again: the check fails. For your own receipts, download the signatures file from the receipt&apos;s page in your dashboard.
           </p>
         </div>
       </section>
