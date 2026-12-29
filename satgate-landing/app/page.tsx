@@ -4,7 +4,7 @@ import { ArrowRight, Gauge, Hand, OctagonX, Receipt } from 'lucide-react';
 import { SiteFooter } from './components/HomeClient';
 import { tradingCopy } from './trading-copy';
 
-// PREVIEW 2026-12-29: new public words, not approved yet.
+// Owner approved, 2026-12-29.
 const title = 'Give your AI agent controlled access to your real Robinhood and Kalshi accounts.';
 const tagline = 'Hard daily limits. Approval above the amount you choose. One button to stop it. Quantum-resistant signed receipts.';
 // Availability lives in this one line.
