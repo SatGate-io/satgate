@@ -42,9 +42,13 @@ function expected(item) {
   if(item.expected==='malformed' || ['not-json','empty','large','invalid-utf8'].includes(item.name)) return malformed;
   return expectedByName[item.name] || (item.expected==='Valid' ? pass : assert.fail('Unmapped case: '+item.name));
 }
+const menuPages=[...fs.readFileSync(path.join(root,'app/components/SiteMenu.tsx'),'utf8').matchAll(/href="(\/[a-z-]*)"/g)].map(match=>match[1]);
 function allowedProductRequest(r) {
   assert.equal(r.bytes,0,'upload');assert.equal(r.method,'GET');
   const u=new URL(r.url);
+  // The site menu: its logo, and the pages behind its links, which Next.js loads ahead.
+  if(u.origin===origin && /^\/_next\/image\?url=%2Flogo_white_transparent\.png&w=\d+&q=75$/.test(u.pathname+u.search)) return true;
+  if(u.origin===origin && menuPages.includes(u.pathname) && /^\?_rsc=[A-Za-z0-9_-]{1,32}$/.test(u.search)) return true;
   return keyURLs.includes(r.url) || (u.origin===origin && !u.search &&
     (u.pathname==='/verify-evidence-pack' || u.pathname.startsWith('/_next/static/') ||
      u.pathname.startsWith('/receipt-checker/') || u.pathname==='/receipt-checker-worker.mjs' ||
@@ -52,7 +56,8 @@ function allowedProductRequest(r) {
 }
 const results=[];
 const layoutOnly=process.argv.includes('--layout-only');
-const command=copy.after[copy.after.indexOf('Run the verifier')+1];
+const commands=copy.after.filter(text=>text.startsWith('git clone '));
+assert.equal(commands.length,2);
 const layout=[];
 async function measureLayout(page,width,state) {
   await page.evaluate(()=>document.fonts.ready);
@@ -64,28 +69,32 @@ async function measureLayout(page,width,state) {
       return left<0 || right>window.innerWidth ? [{tag:el.localName,left,right}] : [];
     }),
   }));
-  const block=page.locator('main pre code');
-  const {text,selected,clientWidth,scrollWidth,right}=await block.evaluate(code=>{
-    const range=document.createRange();
-    range.selectNodeContents(code);
-    const selection=window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-    const selected=selection.toString();
-    selection.removeAllRanges();
-    const pre=code.parentElement;
-    return {text:code.textContent,selected,clientWidth:pre.clientWidth,scrollWidth:pre.scrollWidth,right:code.getBoundingClientRect().right};
-  });
-  assert.equal(text,command,`${width} ${state}: exact command bytes`);
-  assert.equal(selected,command,`${width} ${state}: exact selection text`);
-  layout.push({width,state,...bounds,command:{right,clientWidth,scrollWidth,sha256:crypto.createHash('sha256').update(text).digest('hex')}});
+  const blocks=page.locator('main pre code');
+  assert.equal(await blocks.count(),commands.length);
+  for(const [n,command] of commands.entries()) {
+    const block=blocks.nth(n);
+    const {text,selected,clientWidth,scrollWidth,right}=await block.evaluate(code=>{
+      const range=document.createRange();
+      range.selectNodeContents(code);
+      const selection=window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const selected=selection.toString();
+      selection.removeAllRanges();
+      const pre=code.parentElement;
+      return {text:code.textContent,selected,clientWidth:pre.clientWidth,scrollWidth:pre.scrollWidth,right:code.getBoundingClientRect().right};
+    });
+    assert.equal(text,command,`${width} ${state}: exact command bytes`);
+    assert.equal(selected,command,`${width} ${state}: exact selection text`);
+    layout.push({width,state,...bounds,command:{right,clientWidth,scrollWidth,sha256:crypto.createHash('sha256').update(text).digest('hex')}});
+  }
 }
 let browser;
 (async()=>{
   browser=await chromium.launch();
   // The icon exception must not permit uploads, off-origin icons or file queries.
   for(const icon of siteIcons) assert.ok(allowedProductRequest({url:origin+icon,method:'GET',bytes:0}));
-  for(const url of [origin+'/icon-32.png?receipt=private',origin+'/private-receipt.png','https://attacker.example/icon-32.png']) assert.equal(allowedProductRequest({url,method:'GET',bytes:0}),false);
+  for(const url of [origin+'/icon-32.png?receipt=private',origin+'/private-receipt.png','https://attacker.example/icon-32.png',origin+'/mcp?_rsc=a&receipt=private',origin+'/private?_rsc=a','https://attacker.example/mcp?_rsc=a',origin+'/_next/image?url=%2Fprivate.png&w=32&q=75']) assert.equal(allowedProductRequest({url,method:'GET',bytes:0}),false);
   assert.throws(()=>allowedProductRequest({url:origin+'/icon-32.png',method:'POST',bytes:0}));
   assert.throws(()=>allowedProductRequest({url:origin+'/icon-32.png',method:'GET',bytes:1}));
   results.push({name:'static-icon-allowlist-controls',exit:0});
@@ -148,7 +157,8 @@ let browser;
     assert.equal(await page.locator('meta[name=description]').getAttribute('content'),'Check a SatGate receipt yourself, with no SatGate account: download a real signed receipt (Evidence Pack) and verify its Ed25519 signature against the published keys.');
     const words=async result=>assert.equal(normal(await page.locator('main').innerText()),normal([...copy.before,result,...copy.after].filter(Boolean).join(' ')),item.name+' exact visible words');
     await words('');
-    assert.equal(normal(await page.locator('body').innerText()),normal(await page.locator('main').innerText()));
+    // The site menu stands above the page; nothing else is visible outside it.
+    assert.equal(normal(await page.locator('body').innerText()),normal(await page.locator('body > header, body > nav').first().innerText()+' '+await page.locator('main').innerText()));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
     if(layoutState==='pass') await measureLayout(page,width,'empty');
     if(shot==='empty' || (layoutState==='pass' && shot==='pass')) await page.screenshot({path:path.join(lane,'shots',`${width}-empty.png`),fullPage:true});
