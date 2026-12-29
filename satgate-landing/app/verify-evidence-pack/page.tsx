@@ -9,6 +9,8 @@ export const metadata: Metadata = {
 };
 
 const samplePackFile = '/evidence/mcp-budget-refusal-20261005.json';
+const threeSignaturesReceipt = '/evidence/three-signatures-receipt-20261229.json';
+const threeSignaturesFile = '/evidence/three-signatures-20261229.json';
 const samplePackJwks = 'https://satgate-mcp-saas.fly.dev/.well-known/jwks.json';
 
 export default function VerifyEvidencePackPage() {
@@ -52,6 +54,24 @@ python tools/verify_evidence_pack.py pack.json \
               <li>• The optional <code>evidence_pack_hash</code>, and that tokens and secrets are blanked out.</li>
             </ul>
           </article>
+        </div>
+      </section>
+
+      <section id="three-signatures" className="border-t border-white/10 px-6 py-16">
+        <div className="mx-auto max-w-5xl">
+          <h2 className="text-3xl font-black">Check the quantum-resistant signatures</h2>
+          <p className="mt-5 max-w-3xl leading-7 text-gray-300">
+            Since December 21, 2026, our hosted service signs each receipt three times: with Ed25519, and with two NIST post-quantum standards, ML-DSA-65 (FIPS 204) and SLH-DSA-SHA2-128s (FIPS 205). Try it on this receipt from our public demo. You need Git and Go.
+          </p>
+          <pre className="mt-5 rounded-xl bg-black p-4 text-sm text-gray-300"><code className="block whitespace-pre-wrap [overflow-wrap:anywhere]">{`git clone https://github.com/SatGate-io/satgate && cd satgate
+go -C tools/pq-receipt-check build -o "$PWD/pq-receipt-check" .
+curl -fsS https://satgate.io${threeSignaturesReceipt} -o receipt.json
+curl -fsS https://satgate.io${threeSignaturesFile} -o signatures.json
+./pq-receipt-check --issuer https://api.satgate.io \\
+  --receipt receipt.json --signatures signatures.json`}</code></pre>
+          <p className="mt-5 max-w-3xl leading-7 text-gray-300">
+            All three lines should say <code>valid</code>. Change any value in <code>receipt.json</code> and run it again: they say <code>invalid</code>. For your own receipts, download the signatures file from the receipt&apos;s page in your dashboard.
+          </p>
         </div>
       </section>
 
