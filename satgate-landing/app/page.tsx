@@ -5,10 +5,11 @@ import { SiteFooter } from './components/HomeClient';
 import { tradingCopy } from './trading-copy';
 
 // Owner approved, 2026-12-29.
-const title = 'Give your AI agent controlled access to your real Robinhood and Kalshi accounts.';
-const tagline = 'Hard daily limits. Approval above the amount you choose. One button to stop it. Quantum-resistant signed receipts.';
-// Availability lives in this one line.
-const availability = "Early access. SatGate runs today on our own Robinhood and Kalshi accounts. We're waiting on approval from Robinhood and Kalshi before we open connections to customers. Sign up and we'll email you when they open.";
+const title = 'Give your AI agent controlled access to your real brokerage accounts.';
+const tagline = 'Hard per-order, daily, and weekly dollar limits. Human approval above the amount you choose. One button to stop it. Quantum-resistant signed receipts.';
+// Availability lives in these two lines.
+const live = 'Connect your own Kalshi API keys in minutes (prediction markets).';
+const early = 'Robinhood connections are running on our own accounts while we complete partner review.';
 const metaTitle = 'SatGate: controlled access for AI agents to your trading accounts';
 const description =
   'An economic firewall for AI agents. Set hard dollar limits, approve large orders, stop an agent with one button, and get quantum-resistant signed receipts.';
@@ -37,7 +38,7 @@ const controls = [
   {
     icon: Hand,
     title: 'Approval above your number',
-    text: 'Pick a dollar amount. A Robinhood order above it waits for your yes, by email or in SatGate.',
+    text: 'Pick a dollar amount. Any order above it waits for your yes, by email or in SatGate.',
   },
   {
     icon: OctagonX,
@@ -52,7 +53,7 @@ const controls = [
 ];
 
 const steps = [
-  { title: 'Connect your account', text: "Sign in on Robinhood's own page, or add your own Kalshi API key." },
+  { title: 'Connect your broker', text: 'Paste your own Kalshi API keys (or join the Robinhood early-access list). Your keys stay in SatGate — your AI agent never sees them.' },
   { title: 'Set your limits', text: 'Choose what the agent can do and set its dollar limits.' },
   { title: 'Connect your agent', text: 'Each agent gets its own access to SatGate, never your broker login.' },
 ];
@@ -69,7 +70,7 @@ function SignupButton() {
       href={signupUrl}
       className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 px-8 py-3 font-bold text-white shadow-lg shadow-purple-500/20 transition hover:from-purple-500 hover:to-cyan-500"
     >
-      Join the early-access list <ArrowRight size={16} aria-hidden="true" />
+      Connect with your own API key (Free 30 days) <ArrowRight size={16} aria-hidden="true" />
     </a>
   );
 }
@@ -106,7 +107,13 @@ export default function HomePage() {
             <p className="mt-3 text-sm text-gray-400">
               Free for 30 days, no card needed. Continue with Personal for <span className="whitespace-nowrap">$9.99 a month.</span>
             </p>
-            <p className="mt-6 max-w-3xl text-base text-gray-300">{availability}</p>
+            <div className="mt-6 max-w-3xl space-y-2 text-base text-gray-300">
+              <p><strong className="text-white">Live today (BYOK):</strong> {live}</p>
+              <p>
+                <strong className="text-white">Early access:</strong> {early}{' '}
+                <a href={signupUrl} className="font-medium text-cyan-300 underline underline-offset-4 hover:text-cyan-200">Join the Robinhood waitlist →</a>
+              </p>
+            </div>
           </div>
         </section>
 
@@ -176,7 +183,7 @@ export default function HomePage() {
           <div className="mt-12">
             <SignupButton />
           </div>
-          <p className="mt-6 text-sm text-gray-500">SatGate is not affiliated with or endorsed by Robinhood or Kalshi.</p>
+          <p className="mt-6 text-sm text-gray-500">SatGate is not affiliated with or endorsed by Kalshi or Robinhood.</p>
         </section>
       </main>
       <SiteFooter />

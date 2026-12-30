@@ -52,7 +52,7 @@ const LandingPage = () => {
             </div>
             <p className="mt-3 text-sm text-gray-400">
               Trading with an AI agent?{' '}
-              <Link href="/trading" className="font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">Join the early-access list.</Link>
+              <Link href="/trading" className="font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">Connect with your own API key (Free 30 days).</Link>
             </p>
             <p className="mt-3 text-sm text-gray-500">
               <Link href="/build" className="text-gray-400 hover:text-white underline underline-offset-2">Build with SatGate</Link>
@@ -61,7 +61,7 @@ const LandingPage = () => {
             </p>
             <p className="mt-2 text-sm text-gray-500">14 days free. No credit card.</p>
             <p className="mt-4 text-base text-gray-300">
-              Letting an AI agent trade? Set one limit across Robinhood and Kalshi. Early access, pending approval.{' '}
+              Give your AI agent controlled access to your real brokerage accounts.{' '}
               <Link href="/trading" className="font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">See how</Link>
             </p>
 

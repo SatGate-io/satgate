@@ -14,7 +14,7 @@ export default function SiteMenu() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isTrading = tradingPages.has(pathname);
   const signupUrl = isTrading ? `${trialUrl}?intent=trading` : trialUrl;
-  const signupLabel = isTrading ? 'Join the early-access list' : 'Start free trial';
+  const signupLabel = 'Start free trial';
 
   return (
     <nav className="border-b border-gray-800 relative w-full z-50 bg-black">
