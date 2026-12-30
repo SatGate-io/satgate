@@ -38,7 +38,7 @@ const controls = [
   {
     icon: Hand,
     title: 'Approval above your number',
-    text: 'Pick a dollar amount. Any order above it waits for your yes, by email or in SatGate.',
+    text: 'Pick a dollar amount. Any order above it that fits your limits waits for your yes, by email or in SatGate.',
   },
   {
     icon: OctagonX,

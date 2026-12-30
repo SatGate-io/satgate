@@ -82,6 +82,7 @@ try {
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Give your AI agent controlled access to your real brokerage accounts.');
   for (const line of [live, early]) assert.ok(await page.locator('p').filter({ hasText: line }).isVisible(), line);
   assert.ok(await page.getByText('SatGate is not affiliated with or endorsed by Kalshi or Robinhood.', { exact: true }).isVisible());
+  assert.ok(await page.getByText('Pick a dollar amount. Any order above it that fits your limits waits for your yes, by email or in SatGate.', { exact: true }).isVisible());
   assert.doesNotMatch(await page.locator('body').innerText(), staleClaim);
   for (const link of await page.getByRole('link', { name: connectLabel, exact: true }).all()) assert.equal(await link.getAttribute('href'), personalSignup);
 
