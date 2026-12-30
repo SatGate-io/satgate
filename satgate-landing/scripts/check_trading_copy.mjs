@@ -7,7 +7,10 @@ assert.equal(new URL(origin).origin, origin, 'expected an origin with no path or
 assert.equal(new URL(origin).hostname, '127.0.0.1', 'local verification only');
 const signup = 'https://cloud.satgate.io/cloud/signup';
 const personalSignup = `${signup}?intent=trading`;
-const earlyAccessLabel = 'Join the early-access list';
+const connectLabel = 'Connect with your own API key (Free 30 days)';
+const live = 'Live today (BYOK): Connect your own Kalshi API keys in minutes (prediction markets).';
+const early = 'Early access: Robinhood connections are running on our own accounts while we complete partner review. Join the Robinhood waitlist →';
+const staleClaim = /waiting on approval|pending approval|when they open|Join the early-access list/i;
 const title = 'Dollar limits and signed receipts for AI trading agents | SatGate';
 const description = 'Dollar limits for your AI trading agent. Approve large orders, give each agent its own key, get signed receipts, and stop any agent with one button.';
 const browser = await chromium.launch({ headless: true });
@@ -26,23 +29,29 @@ try {
     'One budget for your AI agent, across Robinhood and Kalshi.');
   for (const copy of [
     'Set a dollar limit once. SatGate stops the agent at that limit wherever it trades, and signs a receipt for every order.',
-    "Early access. SatGate runs today on our own Robinhood and Kalshi accounts. We're waiting on approval from Robinhood and Kalshi before we open connections to customers. Sign up and we'll email you when they open.",
     'SatGate is built for Robinhood first. Everything in this section is about Robinhood.',
   ]) {
     assert.ok(await page.getByText(copy, { exact: true }).isVisible(), copy);
   }
+  for (const line of [live, early]) assert.ok(await page.locator('p').filter({ hasText: line }).isVisible(), line);
+  assert.doesNotMatch(await page.locator('body').innerText(), staleClaim);
   assert.doesNotMatch(await page.locator('body').innerText(), /works with today|set up my agent's limits/i);
   assert.doesNotMatch(await page.locator('body').innerText(), /connect agents from the AI apps you already use and give each its own limits\./i);
 
-  // The three main CTAs plus the desktop menu, without following off-site links.
-  const links = page.getByRole('link', { name: earlyAccessLabel, exact: true });
-  assert.equal(await links.count(), 4);
+  // The three main CTAs, without following off-site links.
+  const links = page.getByRole('link', { name: connectLabel, exact: true });
+  assert.equal(await links.count(), 3);
   assert.deepEqual(await links.evaluateAll(anchors => anchors.map(link => link.getAttribute('href'))),
-    Array(4).fill(personalSignup));
+    Array(3).fill(personalSignup));
   for (const link of await links.all()) {
     assert.ok(await link.isVisible());
-    assert.equal((await link.innerText()).trim(), earlyAccessLabel);
+    assert.equal((await link.innerText()).trim(), connectLabel);
   }
+  // The desktop menu: one visible sign-up link, to the trading sign-up.
+  const menuSignup = page.getByRole('navigation').getByRole('link', { name: 'Start free trial', exact: true });
+  assert.equal(await menuSignup.count(), 1);
+  assert.ok(await menuSignup.isVisible());
+  assert.equal(await menuSignup.getAttribute('href'), personalSignup);
   assert.equal(await page.locator(`a[href="${signup}"]`).count(), 0);
   assert.equal(await page.getByText('Free for 30 days, no card needed. Continue with Personal for $9.99 a month.', { exact: true }).count(), 2);
 
@@ -58,36 +67,42 @@ try {
   const toggle = menu.getByRole('button', { name: 'Toggle menu' });
   await toggle.click();
   assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
-  assert.equal(await menu.getByRole('link', { name: earlyAccessLabel, exact: true }).getAttribute('href'), personalSignup);
-  assert.equal(await menu.getByRole('link', { name: 'Start free trial', exact: true }).count(), 0);
+  assert.equal(await menu.getByRole('link', { name: 'Start free trial', exact: true }).getAttribute('href'), personalSignup);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   assert.equal((await page.goto(`${origin}/pricing`)).status(), 200);
-  const personalLink = page.getByRole('link', { name: earlyAccessLabel, exact: true });
+  const personalLink = page.getByRole('link', { name: connectLabel, exact: true });
   assert.equal(await personalLink.count(), 1);
   assert.equal(await personalLink.getAttribute('href'), personalSignup);
   assert.equal(await page.getByRole('link', { name: 'See which brokerages work', exact: true }).getAttribute('href'), '/trading');
   assert.equal(await page.getByRole('navigation').getByRole('link', { name: 'Start free trial', exact: true }).getAttribute('href'), signup);
 
-  // K5 and the platform's unchanged links.
+  // The homepage: the approved lines, and nothing that says Kalshi is still closed.
   assert.equal((await page.goto(`${origin}/`)).status(), 200);
-  const platformCopy = page.locator('p').filter({
-    hasText: 'Letting an AI agent trade? Set one limit across Robinhood and Kalshi. Early access, pending approval.',
-  });
+  assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Give your AI agent controlled access to your real brokerage accounts.');
+  for (const line of [live, early]) assert.ok(await page.locator('p').filter({ hasText: line }).isVisible(), line);
+  assert.ok(await page.getByText('SatGate is not affiliated with or endorsed by Kalshi or Robinhood.', { exact: true }).isVisible());
+  assert.doesNotMatch(await page.locator('body').innerText(), staleClaim);
+  for (const link of await page.getByRole('link', { name: connectLabel, exact: true }).all()) assert.equal(await link.getAttribute('href'), personalSignup);
+
+  // K5 and the platform's unchanged links.
+  assert.equal((await page.goto(`${origin}/gateway`)).status(), 200);
+  assert.doesNotMatch(await page.locator('body').innerText(), staleClaim);
+  const platformCopy = page.locator('p').filter({ hasText: 'Give your AI agent controlled access to your real brokerage accounts.' });
   assert.ok(await platformCopy.isVisible());
   assert.equal(await platformCopy.getByRole('link', { name: 'See how', exact: true }).getAttribute('href'), '/trading');
   const trialLinks = page.getByRole('link', { name: 'Start free trial', exact: true });
   assert.ok(await trialLinks.count());
   for (const link of await trialLinks.all()) assert.equal(await link.getAttribute('href'), signup);
-  assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/: old trading CTA');
+  assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/gateway: old trading CTA');
 
   assert.equal((await page.goto(`${origin}/sandbox`)).status(), 200);
   assert.doesNotMatch(await page.locator('body').innerText(), /set up my agent's limits/i, '/sandbox: old trading CTA');
 
   const redirect = await context.request.get(`${origin}/platform`, { maxRedirects: 0 });
-  assert.equal(redirect.status(), 308);
-  assert.equal(redirect.headers().location, '/');
-  console.log('PASS K1–K5, Robinhood introduction, early-access links, unchanged metadata and trial copy, and /platform redirect');
+  assert.equal(redirect.status(), 307);
+  assert.equal(redirect.headers().location, '/gateway');
+  console.log('PASS homepage and trading copy, sign-up links, unchanged metadata and trial copy, and /platform redirect');
 } finally {
   await browser.close();
 }

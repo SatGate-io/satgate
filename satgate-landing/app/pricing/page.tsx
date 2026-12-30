@@ -228,7 +228,7 @@ const PricingPage = () => {
               rel="noopener noreferrer"
               className="block text-center py-3 rounded-lg border border-gray-700 font-bold hover:border-gray-500 hover:bg-gray-800 transition"
             >
-              Join the early-access list
+              Connect with your own API key (Free 30 days)
             </a>
             <Link href="/trading" className="block text-center text-gray-400 text-sm mt-3 hover:text-white transition">See which brokerages work</Link>
           </div>
