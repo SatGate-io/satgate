@@ -47,6 +47,11 @@ try {
     assert.ok(await link.isVisible());
     assert.equal((await link.innerText()).trim(), connectLabel);
   }
+  // The desktop menu: one visible sign-up link, to the trading sign-up.
+  const menuSignup = page.getByRole('navigation').getByRole('link', { name: 'Start free trial', exact: true });
+  assert.equal(await menuSignup.count(), 1);
+  assert.ok(await menuSignup.isVisible());
+  assert.equal(await menuSignup.getAttribute('href'), personalSignup);
   assert.equal(await page.locator(`a[href="${signup}"]`).count(), 0);
   assert.equal(await page.getByText('Free for 30 days, no card needed. Continue with Personal for $9.99 a month.', { exact: true }).count(), 2);
 
