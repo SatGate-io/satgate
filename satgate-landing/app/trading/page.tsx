@@ -8,7 +8,7 @@ const title = 'One budget for your AI agent, across Robinhood and Kalshi.';
 const tagline = 'Set a dollar limit once. SatGate stops the agent at that limit wherever it trades, and signs a receipt for every order.';
 const lead = 'SatGate checks your limits before an order reaches your broker.';
 // Owner approved, 2026-12-29: the same two availability lines as the homepage.
-const live = 'Connect your own Kalshi API keys in minutes (prediction markets).';
+const live = 'Connect your own Alpaca or Kalshi API keys in minutes (stocks, crypto, and prediction markets — paper or live).';
 const early = 'Robinhood connections are running on our own accounts while we complete partner review.';
 const metaTitle = 'Dollar limits and signed receipts for AI trading agents | SatGate';
 const description =
@@ -75,7 +75,7 @@ const generalItems = [
   'SatGate does not trade for anyone or open accounts. Your own AI agent trades in your own account. SatGate is your tool that sets limits and keeps receipts, like a firewall.',
   'SatGate signs a receipt when it refuses your agent\'s request for breaking your rules, with the tool name and a refusal code.',
   'You can stop your agent in SatGate at any time.',
-  'SatGate\'s bill is a separate subscription and never comes out of your brokerage account.',
+  'SatGate never takes money from your brokerage account.',
 ];
 
 const robinhoodTitle = 'SatGate with Robinhood';
@@ -169,7 +169,7 @@ export default function TradingPage() {
             href={signupUrl}
             className="mb-8 inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 px-8 py-3 font-bold text-white shadow-lg shadow-purple-500/20 transition hover:from-purple-500 hover:to-cyan-500"
           >
-            Connect with your own API key (Free 30 days) <ArrowRight size={16} aria-hidden="true" />
+            Connect with your own API key (Free) <ArrowRight size={16} aria-hidden="true" />
           </a>
           <p className="mb-8 text-lg text-gray-300 md:text-xl">{lead}</p>
           <ul className="space-y-4">
@@ -185,9 +185,9 @@ export default function TradingPage() {
               href={signupUrl}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 px-8 py-3 font-bold text-white shadow-lg shadow-purple-500/20 transition hover:from-purple-500 hover:to-cyan-500"
             >
-              Connect with your own API key (Free 30 days) <ArrowRight size={16} />
+              Connect with your own API key (Free) <ArrowRight size={16} />
             </a>
-            <p className="mt-3 text-sm text-gray-400">Free for 30 days, no card needed. Continue with Personal for <span className="whitespace-nowrap">$9.99 a month.</span></p>
+            <p className="mt-3 text-sm text-gray-400">Free for personal use. No card needed.</p>
             <p className="mt-3 text-sm text-gray-400">{tradingCopy.T6.intro}<Link href={tradingCopy.T6.href} className="underline underline-offset-2 hover:text-white">{tradingCopy.T6.link}</Link>{tradingCopy.T6.punctuation}</p>
           </div>
         </div>
@@ -289,7 +289,7 @@ export default function TradingPage() {
           </ul>
         </div>
 
-        <p className="mt-6 text-sm text-gray-500">SatGate is not affiliated with or endorsed by Kalshi or Robinhood.</p>
+        <p className="mt-6 text-sm text-gray-500">SatGate is not affiliated with or endorsed by Alpaca, Kalshi, or Robinhood.</p>
       </section>
 
       <section className="mx-auto max-w-4xl px-6 py-16">
@@ -298,9 +298,9 @@ export default function TradingPage() {
             href={signupUrl}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-purple-600 to-cyan-600 px-8 py-3 font-bold text-white shadow-lg shadow-purple-500/20 transition hover:from-purple-500 hover:to-cyan-500"
           >
-            Connect with your own API key (Free 30 days) <ArrowRight size={16} />
+            Connect with your own API key (Free) <ArrowRight size={16} />
           </a>
-          <p className="mt-3 text-sm text-gray-400">Free for 30 days, no card needed. Continue with Personal for <span className="whitespace-nowrap">$9.99 a month.</span></p>
+          <p className="mt-3 text-sm text-gray-400">Free for personal use. No card needed.</p>
           <p className="mt-3 text-sm text-gray-400">{tradingCopy.T6.intro}<Link href={tradingCopy.T6.href} className="underline underline-offset-2 hover:text-white">{tradingCopy.T6.link}</Link>{tradingCopy.T6.punctuation}</p>
           <p className="mt-3 text-sm text-gray-400"><Link href={tradingCopy.T9.href} className="underline underline-offset-2 hover:text-white">{tradingCopy.T9.text}</Link></p>
           <p className="mt-4 text-sm text-gray-500">

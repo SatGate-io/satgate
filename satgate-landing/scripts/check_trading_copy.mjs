@@ -7,8 +7,8 @@ assert.equal(new URL(origin).origin, origin, 'expected an origin with no path or
 assert.equal(new URL(origin).hostname, '127.0.0.1', 'local verification only');
 const signup = 'https://cloud.satgate.io/cloud/signup';
 const personalSignup = `${signup}?intent=trading`;
-const connectLabel = 'Connect with your own API key (Free 30 days)';
-const live = 'Live today (BYOK): Connect your own Kalshi API keys in minutes (prediction markets).';
+const connectLabel = 'Connect with your own API key (Free)';
+const live = 'Live today (BYOK): Connect your own Alpaca or Kalshi API keys in minutes (stocks, crypto, and prediction markets — paper or live).';
 const early = 'Early access: Robinhood connections are running on our own accounts while we complete partner review. Join the Robinhood waitlist →';
 const staleClaim = /waiting on approval|pending approval|when they open|Join the early-access list/i;
 const title = 'Dollar limits and signed receipts for AI trading agents | SatGate';
@@ -53,7 +53,7 @@ try {
   assert.ok(await menuSignup.isVisible());
   assert.equal(await menuSignup.getAttribute('href'), personalSignup);
   assert.equal(await page.locator(`a[href="${signup}"]`).count(), 0);
-  assert.equal(await page.getByText('Free for 30 days, no card needed. Continue with Personal for $9.99 a month.', { exact: true }).count(), 2);
+  assert.equal(await page.getByText('Free for personal use. No card needed.', { exact: true }).count(), 2);
 
   assert.equal(await page.title(), title);
   assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), description);
@@ -81,7 +81,7 @@ try {
   assert.equal((await page.goto(`${origin}/`)).status(), 200);
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Give your AI agent controlled access to your real brokerage accounts.');
   for (const line of [live, early]) assert.ok(await page.locator('p').filter({ hasText: line }).isVisible(), line);
-  assert.ok(await page.getByText('SatGate is not affiliated with or endorsed by Kalshi or Robinhood.', { exact: true }).isVisible());
+  assert.ok(await page.getByText('SatGate is not affiliated with or endorsed by Alpaca, Kalshi, or Robinhood.', { exact: true }).isVisible());
   assert.ok(await page.getByText('Pick a dollar amount. Any order above it that fits your limits waits for your yes, by email or in SatGate.', { exact: true }).isVisible());
   assert.doesNotMatch(await page.locator('body').innerText(), staleClaim);
   for (const link of await page.getByRole('link', { name: connectLabel, exact: true }).all()) assert.equal(await link.getAttribute('href'), personalSignup);
