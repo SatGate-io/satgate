@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { ArrowRight, Receipt, Users } from 'lucide-react';
 import { tradingCopy } from '../trading-copy';
 
-// Owner approved, 2026-11-24 (K1–K4).
-const title = 'One budget for your AI agent, across Robinhood and Kalshi.';
+// Owner approved, 2026-11-24 (K1–K4); title 2026-12-31.
+const title = 'One budget for your AI agent, across Alpaca, Kalshi, and Robinhood.';
 const tagline = 'Set a dollar limit once. SatGate stops the agent at that limit wherever it trades, and signs a receipt for every order.';
 const lead = 'SatGate checks your limits before an order reaches your broker.';
 // Owner approved, 2026-12-29: the same two availability lines as the homepage.

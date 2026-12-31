@@ -26,7 +26,7 @@ try {
 
   // K1–K3 and the revised Robinhood introduction.
   assert.equal(await page.getByRole('heading', { level: 1 }).innerText(),
-    'One budget for your AI agent, across Robinhood and Kalshi.');
+    'One budget for your AI agent, across Alpaca, Kalshi, and Robinhood.');
   for (const copy of [
     'Set a dollar limit once. SatGate stops the agent at that limit wherever it trades, and signs a receipt for every order.',
     'SatGate is built for Robinhood first. Everything in this section is about Robinhood.',
