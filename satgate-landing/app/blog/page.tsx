@@ -169,9 +169,9 @@ const posts = [
   {
     slug: 'why-economic-firewalls-are-the-prerequisite-for-autonomous-ai-agents',
     title: 'Economic Firewalls for Autonomous AI Agents: Hard Budgets and Authority',
-    description: 'Why autonomous AI agents need rules and receipts for AI agents: hard spend ceilings, bounded authority, revocation, signed receipts, and enforcement before the request goes through.',
+    description: 'Why companies won\'t let AI agents spend without a hard limit, and what budgets, revocation and signed receipts do about it.',
     date: '2026-03-20',
-    readTime: '11 min read',
+    readTime: '8 min read',
     author: 'Matt Dean',
     tags: ['Agent Economy', 'Economic Firewall', 'Autonomous Agents'],
   },

@@ -1,0 +1,56 @@
+{
+  "authority": {
+    "provenance_level": "no_verified_capability"
+  },
+  "budget": {
+    "cost_credits": 0,
+    "spend_mode": "not_evaluated"
+  },
+  "canonicalization": "jcs-rfc8785",
+  "decision": "denied",
+  "decision_reason": "payment_required",
+  "event_history_ref": "https://api.satgate.io/v1/evidence/quote_Yqc5L9pmwS6Tk7_doIZeOyqub8t4OFXo",
+  "evidence_access_id": "quote_Yqc5L9pmwS6Tk7_doIZeOyqub8t4OFXo",
+  "evidence_pack_id": "ep_Hl7cA5TFwZLas58YUZoXcO",
+  "evidence_url": "https://api.satgate.io/v1/evidence/quote_Yqc5L9pmwS6Tk7_doIZeOyqub8t4OFXo",
+  "hash_algorithm": "sha256",
+  "issued_at": "2026-12-29T13:36:54.961191356Z",
+  "issuer": "https://api.satgate.io",
+  "issuer_kid": "satgate-gateway-ed25519-2026-05",
+  "issuer_trusted": true,
+  "jwks_url": "https://api.satgate.io/.well-known/jwks.json",
+  "metadata": {
+    "method": "GET",
+    "path": "/paid/agent-demo",
+    "public_key_ed25519_b64": "7DA7-_KmHe-X0Kr9jfIq1cOp2TtZfK_a7BHsRGx96pc",
+    "request_id": "paid_22cf65674e66d37f1079d00816678a4c",
+    "tenant_id": "3effeb9d-d62b-482e-92c0-a3add2dbabe3"
+  },
+  "policy": {
+    "cost_credits": 0,
+    "credit_unit": "1 credit = $0.01",
+    "hash": "sha256:vKEM_FTBZivonv0rmvENFa1XT3kofDncpMsH_sQqo0Q",
+    "id": "gateway:charge:agent-demo",
+    "name": "agent-demo",
+    "policy_decision_mode": "charge",
+    "policy_effective_hash": "sha256:vKEM_FTBZivonv0rmvENFa1XT3kofDncpMsH_sQqo0Q",
+    "policy_id": "gateway:charge:agent-demo",
+    "policy_id_hash": "sha256:U7L2WtILOziau4GvegpXKirJEo0a6OFHjI0sDJlpGpA",
+    "policy_source": "gateway_route_config",
+    "policy_version": "gateway:charge",
+    "policy_version_hash": "sha256:8OkG8OBnsbhBmeeP7q-h-v00K9-kJY-FUY1w34vmlcU",
+    "route_or_tool": "agent-demo",
+    "version": "gateway:charge"
+  },
+  "policy_version": "gateway:charge",
+  "receipt_hash": "sha256:AwDqJbDYveGVLDoSfFHbxSAi0qxOUWrbCWcKCBWctkM",
+  "receipt_id": "rcpt_kLHP1w8Vwwcfpz0vhZ0Zdg",
+  "route_or_tool": "agent-demo",
+  "schema_url": "https://satgate.io/.well-known/satgate-receipt.schema.json",
+  "schema_version": "satgate.receipt.v1",
+  "signature": "ed25519:Gqfjs5IuwCcxJ0ejiogLG1WQ858tBrft9Pyd9eSOCSQ0O7TSFCPfGrLgZb0bq_Nhs_ueu0wV3FUz47KzUUtbBw",
+  "signature_algorithm": "ed25519",
+  "timestamp": "2026-12-29T13:36:54.961191356Z",
+  "trust_anchor": "issuer_jwks",
+  "verify_url": "https://satgate.io/verify-evidence-pack"
+}

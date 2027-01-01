@@ -25,14 +25,18 @@
  */
 
 import * as fs from 'fs';
+import { Agent as HttpsAgent } from 'node:https';
 import {
   SatGateError,
   AuthenticationError,
   PaymentRequiredError,
   PaymentFailedError,
+  PaymentTimeoutError,
   RequestUrlRefusedError,
 } from './errors';
-import { fetchWithoutRedirects } from './transport';
+import { fetchWithoutRedirects, withoutUrlInErrors } from './transport';
+import { DEFAULT_TIMEOUT, walletDeadline, withDeadline, withWalletDeadline } from './deadlines';
+import { fetchWithCA } from './wallet-transport';
 
 export interface AgentResponse<T = unknown> {
   statusCode: number;
@@ -69,11 +73,17 @@ export interface LNDWalletOptions {
 export class LNDWallet implements LightningWallet {
   private host: string;
   private macaroon: string;
-  private certPath?: string;
+  private agent?: HttpsAgent;
   
   constructor(options: LNDWalletOptions) {
     this.host = options.host || 'localhost:8080';
-    this.certPath = options.certPath;
+    if (options.certPath !== undefined) {
+      try {
+        this.agent = new HttpsAgent({ ca: fs.readFileSync(options.certPath), rejectUnauthorized: true });
+      } catch {
+        throw new SatGateError('Could not read wallet certificate');
+      }
+    }
     
     if (options.macaroonHex) {
       this.macaroon = options.macaroonHex;
@@ -91,15 +101,25 @@ export class LNDWallet implements LightningWallet {
    * the configured host, once. A 3xx answer throws RedirectRefusedError
    * naming the status and the host and port of the request URL.
    */
-  private async request(url: string, init: RequestInit): Promise<Response> {
-    return fetchWithoutRedirects(url, init, { label: 'LND host' });
+  private async request(url: string, init: RequestInit): Promise<Pick<Response, 'ok' | 'text' | 'json'>> {
+    const agent = this.agent;
+    if (!agent) return fetchWithoutRedirects<Response>(url, init, { label: 'LND host' });
+    return fetchWithoutRedirects(url, init, {
+      label: 'LND host',
+      fetchImpl: (target, options) => fetchWithCA(target, options, agent),
+    });
   }
   
   async payInvoice(invoice: string): Promise<string> {
+    return withWalletDeadline(new PaymentTimeoutError(), (signal) => this.pay(invoice, signal));
+  }
+
+  private async pay(invoice: string, signal: AbortSignal): Promise<string> {
     const url = `https://${this.host}/v1/channels/transactions`;
     
     const response = await this.request(url, {
       method: 'POST',
+      signal,
       headers: {
         'Grpc-Metadata-macaroon': this.macaroon,
         'Content-Type': 'application/json',
@@ -121,10 +141,15 @@ export class LNDWallet implements LightningWallet {
   }
   
   async getBalance(): Promise<number> {
+    return withWalletDeadline(new SatGateError('Wallet request timed out'), (signal) => this.balance(signal));
+  }
+
+  private async balance(signal: AbortSignal): Promise<number> {
     const url = `https://${this.host}/v1/balance/channels`;
     
     const response = await this.request(url, {
       headers: { 'Grpc-Metadata-macaroon': this.macaroon },
+      signal,
     });
     
     if (!response.ok) {
@@ -157,11 +182,16 @@ export class AlbyWallet implements LightningWallet {
   }
   
   async payInvoice(invoice: string): Promise<string> {
+    return withWalletDeadline(new PaymentTimeoutError(), (signal) => this.pay(invoice, signal));
+  }
+
+  private async pay(invoice: string, signal: AbortSignal): Promise<string> {
     if (!this.accessToken) {
       throw new SatGateError('Alby access token required for API payments');
     }
     
     const response = await fetchWithoutRedirects(`${this.apiBase}/payments/bolt11`, {
+      signal,
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${this.accessToken}`,
@@ -179,11 +209,16 @@ export class AlbyWallet implements LightningWallet {
   }
   
   async getBalance(): Promise<number> {
+    return withWalletDeadline(new SatGateError('Wallet request timed out'), (signal) => this.balance(signal));
+  }
+
+  private async balance(signal: AbortSignal): Promise<number> {
     if (!this.accessToken) {
       throw new SatGateError('Alby access token required');
     }
     
     const response = await fetchWithoutRedirects(`${this.apiBase}/balance`, {
+      signal,
       headers: { 'Authorization': `Bearer ${this.accessToken}` },
     }, { label: 'Alby API host' });
     
@@ -248,7 +283,7 @@ export class SatGateAgentClient {
     this.budgetLimit = options.budgetLimit;
     this.defaultScope = options.scope || 'api:*';
     this.defaultDuration = options.duration || '1h';
-    this.timeout = options.timeout || 30000;
+    this.timeout = options.timeout || DEFAULT_TIMEOUT;
     this.maxRetries = options.maxRetries || 3;
     this.onBudgetAlert = options.onBudgetAlert;
     
@@ -388,8 +423,11 @@ export class SatGateAgentClient {
     // Pay the invoice
     let preimage: string;
     try {
-      preimage = await this.wallet.payInvoice(invoice);
+      const wallet = this.wallet;
+      preimage = await withDeadline(this.timeout, new PaymentTimeoutError(), (signal) =>
+        walletDeadline.run(signal, () => wallet.payInvoice(invoice)));
     } catch (e) {
+      if (e instanceof PaymentTimeoutError) throw e;
       throw new PaymentFailedError(`Lightning payment failed: ${e}`);
     }
     
@@ -398,15 +436,28 @@ export class SatGateAgentClient {
     const headers = new Headers(options.headers);
     headers.set('Authorization', l402Token);
     
-    const retryResponse = await this.send(url, { ...options, headers });
     const costSats = (challenge.amount_sats as number) || (challenge.amount as number) || 0;
-    
-    return {
-      statusCode: retryResponse.status,
-      headers: Object.fromEntries(retryResponse.headers.entries()),
-      data: await retryResponse.json(),
-      cost: costSats,
-    };
+
+    const callerSignal = options.signal;
+    callerSignal?.throwIfAborted();
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort(callerSignal?.reason);
+    callerSignal?.addEventListener('abort', forwardAbort, { once: true });
+    const timeoutError = new SatGateError('Paid request timed out');
+    const timer = setTimeout(() => controller.abort(timeoutError), this.timeout);
+    try {
+      // Stop the deadline at headers, but keep caller cancellation through the body.
+      const retryResponse = await this.send(url, { ...options, headers, signal: controller.signal })
+        .finally(() => clearTimeout(timer));
+      return {
+        statusCode: retryResponse.status,
+        headers: Object.fromEntries(retryResponse.headers.entries()),
+        data: await withoutUrlInErrors(url, () => retryResponse.json()),
+        cost: costSats,
+      };
+    } finally {
+      callerSignal?.removeEventListener('abort', forwardAbort);
+    }
   }
   
   async request<T = unknown>(

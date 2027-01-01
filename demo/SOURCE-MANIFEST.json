@@ -88,35 +88,39 @@
       "source_path": null,
       "source_blob": null,
       "mode": "new",
-      "sha256": "4f99b731acad3939227be1fa5da7ae7e1a0007610d377b29275a65a00232bbe2"
+      "sha256": "7f8e1fb1f3c25385fb506d0c24c1c49efb49ed0ca6cd9b7b016ed75c96a8d1a4"
     },
     {
       "public_path": "demo/verify_evidence_pack.py",
       "source_path": "demo/verify_evidence_pack.py",
-      "source_blob": "76fe89a681d7f15f06a8d941ebef33daabbb7ade",
+      "source_blob": "714c9909869cde72f279c0e99f6868c33fec32b9",
       "mode": "adapted",
-      "sha256": "59f4aadfbcb04786d4f8476e3fda19e11be9eab791020c3c57cbb05501f389df"
+      "sha256": "7738b2ed9abf55122f693e59b3d9326c1a43526d965fd3b3344d6540fe01a257",
+      "source_commit": "2d64580480873b6aa2034788e409adc1b0eefe87"
     },
     {
       "public_path": "demo/receipt_decision_v2.py",
-      "source_path": null,
-      "source_blob": null,
-      "mode": "new",
-      "sha256": "23afea5f4b083db631e3741bf65c23eeb95bd32b157e0dd8229a1071eb46560e"
+      "source_path": "demo/receipt_decision_v2.py",
+      "source_blob": "ae597f12ce1f20ac2af235143fd0b3f008c638be",
+      "mode": "exact",
+      "sha256": "697dcd45cdb5fb22d76c9995455fd79bc77bb85e9ef1b502cac657bda09af9eb",
+      "source_commit": "2d64580480873b6aa2034788e409adc1b0eefe87"
     },
     {
       "public_path": "demo/receipt_observation_v2.py",
-      "source_path": null,
-      "source_blob": null,
-      "mode": "new",
-      "sha256": "1a7ef65b9ce66e0b9760211e55833b66b4e265f5ae5d6ae32e9946fd510d3dd9"
+      "source_path": "demo/receipt_observation_v2.py",
+      "source_blob": "ea1ca5e31f278b62f9633e46ca292b8f253f326e",
+      "mode": "exact",
+      "sha256": "058b3a897bb843ece78e9787c6dacfa922a7bdef3384e3fa72823c0b4df28299",
+      "source_commit": "2d64580480873b6aa2034788e409adc1b0eefe87"
     },
     {
       "public_path": "demo/receipt_bundle_v2.py",
-      "source_path": null,
-      "source_blob": null,
-      "mode": "new",
-      "sha256": "76a3286cdf936dd1d4e8c920c6bc16506d65df5e38e2e4bd14e343d53a1699c2"
+      "source_path": "demo/receipt_bundle_v2.py",
+      "source_blob": "c237f23e24a653ebd4a3af66c0eb67403091d073",
+      "mode": "exact",
+      "sha256": "049615284f3feb638e86a72edc6bb07b9e152e0d40cea7f86a340b41e789155f",
+      "source_commit": "2d64580480873b6aa2034788e409adc1b0eefe87"
     }
   ]
 }

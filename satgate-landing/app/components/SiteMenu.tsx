@@ -7,14 +7,14 @@ import Image from 'next/image';
 import { usePathname } from 'next/navigation';
 
 const trialUrl = 'https://cloud.satgate.io/cloud/signup';
-const tradingPages = new Set(['/trading']);
+const tradingPages = new Set(['/', '/trading']);
 
 export default function SiteMenu() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isTrading = tradingPages.has(pathname);
   const signupUrl = isTrading ? `${trialUrl}?intent=trading` : trialUrl;
-  const signupLabel = isTrading ? 'Join the early-access list' : 'Start free trial';
+  const signupLabel = 'Start free trial';
 
   return (
     <nav className="border-b border-gray-800 relative w-full z-50 bg-black">
@@ -26,7 +26,7 @@ export default function SiteMenu() {
 
         {/* Desktop menu */}
         <div className="hidden xl:flex items-center gap-5 text-sm font-medium text-gray-400">
-          <Link href="/" className="hover:text-white transition">Platform</Link>
+          <Link href="/gateway" className="hover:text-white transition">Platform</Link>
           <Link href="/govern" className="hover:text-white transition">Enterprise</Link>
           <Link href="/mcp" className="hover:text-white transition">MCP</Link>
           <Link href="/trading" className="hover:text-white transition">Trading</Link>
@@ -58,7 +58,7 @@ export default function SiteMenu() {
       >
         <div className="bg-black/95 backdrop-blur-xl border-t border-gray-800 px-4 py-4 space-y-1">
           <Link
-            href="/"
+            href="/gateway"
             onClick={() => setMobileMenuOpen(false)}
             className="block text-gray-400 hover:text-white hover:bg-gray-800/50 transition py-3 px-4 rounded-lg"
           >

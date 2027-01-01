@@ -90,6 +90,13 @@ export class RequestUrlRefusedError extends SatGateError {
   }
 }
 
+export class PaymentTimeoutError extends SatGateError {
+  constructor() {
+    super('Payment timed out; result unknown');
+    this.name = 'PaymentTimeoutError';
+  }
+}
+
 export class RateLimitError extends SatGateError {
   constructor(
     message: string = 'Rate limit exceeded',

@@ -56,6 +56,11 @@ changed_record = '\n'.join(json.dumps(o) for o in record_objects)+'\n'
 add('record-tampered',changed_record,expected='Not valid',sentence="The receipt hash doesn't match the receipt's contents.")
 add('record-other-key',record,other.jwks,expected='Not valid')
 add('record-embedded-only',record,{'keys':[dict(other.jwks['keys'][0],kid='other-key')]},expected='Not valid')
+# The published set also holds post-quantum keys, before or after the Ed25519 key.
+pq_keys = [{'kty':'AKP','alg':alg,'kid':alg.lower()+'-fixture','use':'sig','pub':'A'*size}
+           for alg, size in [('ML-DSA-65',2603), ('SLH-DSA-SHA2-128s',43)]]
+add('pack-with-pq-published', p, {'keys': f.jwks['keys'] + pq_keys})
+add('pack-with-pq-published-first', p, {'keys': pq_keys + f.jwks['keys']})
 # Malformed/ambiguous publications are availability failures in the worker,
 # before either unchanged CLI is called. Cover both artifact entry points.
 for prefix, artifact in [('pack', p), ('record', record)]:
@@ -68,6 +73,9 @@ for prefix, artifact in [('pack', p), ('record', record)]:
         'duplicate-kid': {'keys': [key, dict(key)]},
         'empty-set': {'keys': []},
         'bad-type': {'keys': [dict(key, kty='RSA')]},
+        'pq-only': {'keys': pq_keys},
+        'pq-same-kid': {'keys': [key, dict(pq_keys[0], kid=key['kid'])]},
+        'no-type': {'keys': [key, {'kid': 'untyped'}]},
         'bad-alg': {'keys': [dict(key, alg='RS256')]},
         'bad-use': {'keys': [dict(key, use='enc')]},
         'bad-unmatched-key': {'keys': [key, dict(key, kid='unused', x='bad')]},

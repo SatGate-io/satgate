@@ -166,8 +166,9 @@ func cmdInit() {
 	cfg.TenantID = tenantInfo.TenantID
 
 	fmt.Println("✅")
-	fmt.Printf("   Tenant: %s\n", tenantInfo.Slug)
-	fmt.Printf("   Plan:   %s\n", tenantInfo.Plan)
+	clean := secretFilter(resp)
+	fmt.Printf("   Tenant: %s\n", clean(tenantInfo.Slug))
+	fmt.Printf("   Plan:   %s\n", clean(tenantInfo.Plan))
 
 	// Save config
 	configPath := getConfigPath()
@@ -197,16 +198,20 @@ func cmdStatus() {
 		os.Exit(1)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		fmt.Printf("❌ Status could not be read (HTTP %d)\n", resp.StatusCode)
+		os.Exit(1)
+	}
 
 	var info map[string]interface{}
 	json.NewDecoder(resp.Body).Decode(&info)
 
-	fmt.Printf("\n  Cloud:    %s\n", cfg.CloudURL)
+	fmt.Printf("\n  Cloud:    %s\n", printableAddress(cfg.CloudURL))
 	if slug, ok := info["slug"].(string); ok {
-		fmt.Printf("  Tenant:   %s\n", slug)
+		fmt.Printf("  Tenant:   %s\n", secretFilter(resp)(slug))
 	}
 	if plan, ok := info["plan"].(string); ok {
-		fmt.Printf("  Plan:     %s\n", plan)
+		fmt.Printf("  Plan:     %s\n", secretFilter(resp)(plan))
 	}
 
 	// Usage stats
@@ -251,7 +256,7 @@ func cmdStatus() {
 	}
 
 	fmt.Println()
-	fmt.Println("  Dashboard: " + cfg.CloudURL + "/cloud/dashboard")
+	fmt.Println("  Dashboard: " + printableAddress(cfg.CloudURL) + "/cloud/dashboard")
 }
 
 // ── Mint ──────────────────────────────────────────────────────────
@@ -316,7 +321,7 @@ func cmdMint() {
 
 	body, _ := io.ReadAll(exchangeResp.Body)
 	if exchangeResp.StatusCode != 200 {
-		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, string(body))
+		fmt.Printf("❌ Mint failed (HTTP %d): %s\n", exchangeResp.StatusCode, withoutSecrets(exchangeResp, body, jwt))
 		os.Exit(1)
 	}
 
@@ -334,7 +339,7 @@ func cmdMint() {
 	fmt.Println()
 
 	if policy, ok := mintResult["policy"].(string); ok {
-		fmt.Printf("  Policy:  %s\n", policy)
+		fmt.Printf("  Policy:  %s\n", secretFilter(exchangeResp, jwt)(policy))
 	}
 	if budget, ok := mintResult["budget"].(map[string]interface{}); ok {
 		if limit, ok := budget["limit"].(float64); ok {
@@ -355,11 +360,22 @@ func cmdMint() {
 func cmdTokenValidate() {
 	cfg := mustLoadConfig()
 
-	if len(os.Args) < 4 {
+	token := ""
+	if len(os.Args) >= 4 {
+		token = os.Args[3]
+		if path, ok := strings.CutPrefix(token, "--token-file="); ok {
+			token = readTokenFile(path)
+		} else if token == "--token-file" {
+			token = ""
+			if len(os.Args) == 5 {
+				token = readTokenFile(os.Args[4])
+			}
+		}
+	}
+	if token == "" {
 		fmt.Println("Usage: satgate-cli token validate <macaroon>")
 		os.Exit(1)
 	}
-	token := os.Args[3]
 
 	payload := map[string]string{"token": token}
 	body, _ := json.Marshal(payload)
@@ -373,12 +389,12 @@ func cmdTokenValidate() {
 
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
-		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, string(respBody))
+		fmt.Printf("❌ Invalid token (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(resp, respBody, token))
 		os.Exit(1)
 	}
 
 	var result map[string]interface{}
-	json.Unmarshal(respBody, &result)
+	json.Unmarshal([]byte(withoutSecrets(resp, respBody, token)), &result)
 
 	fmt.Println("✅ Valid token")
 	if valid, ok := result["valid"].(bool); ok && valid {
@@ -391,6 +407,9 @@ func cmdTokenValidate() {
 
 func cmdWrap() {
 	token := ""
+	fromFile := false
+	passToken := false
+	authenticateProxy := false
 	gateway := ""
 	var childArgs []string
 	dashDash := false
@@ -401,12 +420,29 @@ func cmdWrap() {
 			childArgs = os.Args[i+1:]
 			break
 		}
+		if path, ok := strings.CutPrefix(os.Args[i], "--token-file="); ok {
+			fromFile = true
+			token = readTokenFile(path)
+			continue
+		}
 		switch os.Args[i] {
 		case "--token", "-t":
 			if i+1 < len(os.Args) {
 				token = os.Args[i+1]
+				fromFile = false
 				i++
 			}
+		case "--token-file":
+			fromFile = true
+			token = ""
+			if i+1 < len(os.Args) && os.Args[i+1] != "--" {
+				token = readTokenFile(os.Args[i+1])
+				i++
+			}
+		case "--pass-token":
+			passToken = true
+		case "--proxy-auth":
+			authenticateProxy = true
 		case "--gateway", "-g":
 			if i+1 < len(os.Args) {
 				gateway = os.Args[i+1]
@@ -425,7 +461,7 @@ func cmdWrap() {
 	}
 
 	// Try to get token from env if not provided
-	if token == "" {
+	if token == "" && !fromFile {
 		token = os.Getenv("SATGATE_TOKEN")
 	}
 	if token == "" {
@@ -453,6 +489,12 @@ func cmdWrap() {
 		token:   token,
 		gateway: gateway,
 	}
+	childProxyURL, err := proxyHandler.childURL(proxyAddr, authenticateProxy)
+	if err != nil {
+		listener.Close()
+		fmt.Printf("❌ Failed to start proxy: %v\n", err)
+		os.Exit(1)
+	}
 
 	server := &http.Server{Handler: proxyHandler}
 	go server.Serve(listener)
@@ -461,9 +503,8 @@ func cmdWrap() {
 
 	fmt.Printf("🛡️  SatGate proxy running on %s\n", proxyURL)
 	if gateway != "" {
-		fmt.Printf("   Gateway: %s\n", gateway)
+		fmt.Printf("   Gateway: %s\n", printableAddress(gateway))
 	}
-	fmt.Printf("   Token:   %s...\n", truncate(token, 20))
 	fmt.Printf("   Running: %s\n", strings.Join(childArgs, " "))
 	fmt.Println()
 
@@ -472,13 +513,15 @@ func cmdWrap() {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-	cmd.Env = append(os.Environ(),
-		"HTTP_PROXY="+proxyURL,
-		"HTTPS_PROXY="+proxyURL,
-		"http_proxy="+proxyURL,
-		"https_proxy="+proxyURL,
-		"SATGATE_TOKEN="+token,
+	cmd.Env = append(withoutTokenEnv(os.Environ()),
+		"HTTP_PROXY="+childProxyURL,
+		"HTTPS_PROXY="+childProxyURL,
+		"http_proxy="+childProxyURL,
+		"https_proxy="+childProxyURL,
 	)
+	if passToken {
+		cmd.Env = append(cmd.Env, "SATGATE_TOKEN="+token)
+	}
 
 	// Forward signals to child
 	sigCh := make(chan os.Signal, 1)
@@ -505,11 +548,15 @@ func cmdWrap() {
 // wrapProxy is an HTTP proxy that injects SatGate tokens into requests.
 // If a gateway URL is set, it rewrites requests to route through the gateway.
 type wrapProxy struct {
-	token   string
-	gateway string
+	token     string
+	gateway   string
+	proxyAuth string
 }
 
 func (p *wrapProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !p.checkProxyAuth(w, r) {
+		return
+	}
 	// Handle CONNECT (HTTPS tunneling)
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
@@ -584,15 +631,14 @@ func (p *wrapProxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 // ── Helpers ──────────────────────────────────────────────────────
 
 func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Response, error) {
-	url := cfg.CloudURL + path
 	var bodyReader io.Reader
 	if body != nil {
 		bodyReader = bytes.NewReader(body)
 	}
 
-	req, err := http.NewRequest(method, url, bodyReader)
+	req, err := http.NewRequest(method, gatewayAddress(cfg.CloudURL, path), bodyReader)
 	if err != nil {
-		return nil, err
+		return nil, errAddress
 	}
 
 	req.Header.Set("Content-Type", "application/json")
@@ -603,8 +649,7 @@ func apiRequest(cfg *CLIConfig, method, path string, body []byte) (*http.Respons
 		req.Header.Set("X-SatGate-Tenant", cfg.TenantID)
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
-	return client.Do(req)
+	return send(req, 15*time.Second)
 }
 
 func getConfigPath() string {
@@ -665,22 +710,18 @@ func cmdEvidencePack() {
 	}
 
 	// Create request manually to include X-Tenant-ID for proof export
-	endpoint := "/api/governance/evidence-pack"
-	u, _ := url.Parse(cfg.CloudURL)
-	u.Path = endpoint
-	req, _ := http.NewRequest("GET", u.String(), nil)
+	req, err := http.NewRequest("GET", gatewayAddress(cfg.CloudURL, "/api/governance/evidence-pack"), nil)
+	if err != nil {
+		fmt.Printf("❌ %v\n", errAddress)
+		os.Exit(1)
+	}
 	req.Header.Set("X-API-Key", cfg.APIKey)
 	req.Header.Set("X-Tenant-ID", tenantID)
 	if token := os.Getenv("SATGATE_ADMIN_TOKEN"); token != "" {
 		req.Header.Set("X-Admin-Token", token)
 	}
 
-	// A redirect is not the export: follow none, so the headers above only
-	// reach the configured gateway.
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	}}
-	resp, err := client.Do(req)
+	resp, err := send(req, 0)
 	if err != nil {
 		fmt.Printf("❌ %v\n", err)
 		os.Exit(1)
@@ -689,7 +730,7 @@ func cmdEvidencePack() {
 
 	if resp.StatusCode != 200 {
 		body, _ := io.ReadAll(resp.Body)
-		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, string(body))
+		fmt.Printf("❌ Failed to export proof (HTTP %d): %s\n", resp.StatusCode, withoutSecrets(resp, body))
 		os.Exit(1)
 	}
 

@@ -188,7 +188,7 @@ Three sign-every-action shapes carry this, plus the separately opted-in unavaila
 
 `decision` is `allowed`, `decision_reason` is `policy_allowed`, and `budget` is exactly `{"spend_mode": "not_evaluated", "cost_credits": 0}`. A free tool, or a key with no budget, never reads a balance, so the receipt claims none. It names the tool or method, the key (hashed), the time and the reason, and never the call's arguments.
 
-The verifier refuses such a receipt if a limit, remaining, attempted, used, spent or projected amount, a balance, or any payment or spend field appears anywhere in it, at any depth (in `metadata`, `policy`, `authority` or any extension; outside that one `budget` object), or if `budget` is anything but the object above. It also refuses one whose authority does not name a verified key, and a Pack wrapper that carries such a field, a `budget_state` other than the object above, or that leaves out its `authority`, `budget` or `policy` copy of the signed receipt (both verifier copies require all three for these receipts). The two refusal windows and the gap receipt below are held to the same rule. An `allowed` / `policy_allowed` receipt whose budget was evaluated (it states balances, as the HTTP gateway signs today) is still read as before.
+The verifier refuses such a receipt if a limit, remaining, attempted, used, spent or projected amount, a balance, or any payment or spend field appears anywhere in it, at any depth (in `metadata`, `policy`, `authority` or any extension; outside that one `budget` object), or if `budget` is anything but the object above. An allowed call may still carry the owner's dollar limits: `spend_window`, `spend_limit`, `spend_window_total` and `spend_limits`, in the exact form given in the receipt schema. It also refuses one whose authority does not name a verified key, and a Pack wrapper that carries such a field, a `budget_state` other than the object above, or that leaves out its `authority`, `budget` or `policy` copy of the signed receipt (both verifier copies require all three for these receipts). The two refusal windows and the gap receipt below are held to the same rule. An `allowed` / `policy_allowed` receipt whose budget was evaluated (it states balances, as the HTTP gateway signs today) is still read as before.
 
 ### A refusal that repeats: the opener and the closer
 
@@ -223,7 +223,7 @@ The gap receipt makes no balance claim (same budget object as above). The verifi
 ### Checking a whole record
 
 Download the record checker together with its exact sibling pack checker,
-requirements, contract and hashes as bundle `unavailable-check-v1`; see
+requirements, contract and hashes as bundle `receipt-bundle-v3`; see
 [`tools/README.md`](../../tools/README.md#versioned-checker-bundle).
 Updating only the record script does not teach it new reasons. A saved older
 checker still rejects these reasons; a bundle/version field in an untrusted
