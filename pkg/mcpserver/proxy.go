@@ -57,6 +57,7 @@ type Proxy struct {
 	upstream          *UpstreamManager
 	router            UpstreamRouter // per-tenant routing (nil = use shared upstream)
 	guard             ResponseGuard  // optional, wraps every answer (nil = none)
+	brokerCallGuard   func(*Request) error
 	budget            BudgetEnforcer
 	costs             CostResolver
 	tenantCosts       TenantCostResolver // optional, per-tenant cost resolution
@@ -112,6 +113,20 @@ type ResponseGuard func(ctx context.Context, req *Request, handle func(ctx conte
 
 // SetResponseGuard installs g. Call it before the proxy serves requests.
 func (p *Proxy) SetResponseGuard(g ResponseGuard) { p.guard = g }
+
+// SetBrokerCallGuard installs an optional host check on authenticated requests
+// before they can start discovery, reserve spend or forward a frame. The host
+// can allow local requests. Set it before serving requests.
+func (p *Proxy) SetBrokerCallGuard(check func(*Request) error) { p.brokerCallGuard = check }
+
+func (p *Proxy) refuseBrokerCall(req *Request) *Response {
+	if p.brokerCallGuard != nil {
+		if err := p.brokerCallGuard(req); err != nil {
+			return NewErrorResponse(req.ID, CodeInternalError, err.Error())
+		}
+	}
+	return nil
+}
 
 // SetDispatchRecorder sets the recorder on the proxy's upstream manager.
 func (p *Proxy) SetDispatchRecorder(r DispatchRecorder) { p.upstream.SetDispatchRecorder(r) }
@@ -523,6 +538,9 @@ func (p *Proxy) dispatchRequest(ctx context.Context, req *Request) (*Response, e
 		// for a token that verifies. Over stdio a supplied token is checked
 		// when a lineage checker is installed (refuseUnauthenticated).
 		if refused := p.refuseUnauthenticated(ctx, req); refused != nil {
+			return refused, nil
+		}
+		if refused := p.refuseBrokerCall(req); refused != nil {
 			return refused, nil
 		}
 		return p.forwardToDefault(ctx, req)

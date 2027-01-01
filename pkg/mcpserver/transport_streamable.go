@@ -25,9 +25,10 @@ import (
 //   - Notifications: GET to same endpoint opens SSE stream for server-initiated messages
 //   - Termination: DELETE to same endpoint closes the session
 type StreamableHTTPTransport struct {
-	url        string
-	headers    map[string]string
-	httpClient *http.Client
+	transportEpoch transportEpoch
+	url            string
+	headers        map[string]string
+	httpClient     *http.Client
 
 	// Session management
 	sessionID string
@@ -384,6 +385,9 @@ func (t *StreamableHTTPTransport) Close() error {
 	}
 	t.closed = true
 	t.mu.Unlock()
+	if t.transportEpoch.ctx != nil {
+		defer t.httpClient.CloseIdleConnections()
+	}
 
 	// Stop notification listener
 	t.notifCancel()
@@ -424,7 +428,7 @@ func (t *StreamableHTTPTransport) Close() error {
 }
 
 func (t *StreamableHTTPTransport) do(req *http.Request) (*http.Response, error) {
-	return doUpstreamRedacted(t.httpClient, req, t.hasStoredHeaders(), t.redact)
+	return t.transportEpoch.do(t.httpClient, req, t.hasStoredHeaders(), t.redact)
 }
 
 func (t *StreamableHTTPTransport) hasStoredHeaders() bool {

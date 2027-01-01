@@ -71,7 +71,7 @@ func dispatchFixture(t *testing.T, setup func(*UpstreamManager)) (*UpstreamManag
 	t.Cleanup(func() { cancel(); m.Close() })
 	var probe *dispatchWriteProbe
 	for _, name := range []string{"robinhood", "alpaca"} {
-		client, err := m.connectStreamable(ctx, name, cfg[name])
+		client, err := m.connect(ctx, name, cfg[name])
 		if err != nil {
 			t.Fatal(err)
 		}
