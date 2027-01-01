@@ -52,7 +52,7 @@ const LandingPage = () => {
             </div>
             <p className="mt-3 text-sm text-gray-400">
               Trading with an AI agent?{' '}
-              <Link href="/trading" className="font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">Connect with your own API key (Free 30 days).</Link>
+              <Link href="/trading" className="font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">Connect with your own API key (Free).</Link>
             </p>
             <p className="mt-3 text-sm text-gray-500">
               <Link href="/build" className="text-gray-400 hover:text-white underline underline-offset-2">Build with SatGate</Link>

@@ -18,7 +18,15 @@ const faqs = [
   },
   {
     q: 'What is the Personal plan?',
-    a: 'Personal is $9.99 a month after 30 days free, for people who let their own AI agent trade in their own brokerage account. SatGate does not trade for anyone or open accounts. It is your tool that sets limits and keeps receipts, like a firewall. It does not pick trades or give investment advice. See which brokerages work on the trading page. Your SatGate bill is a separate subscription and never comes out of your brokerage account.',
+    a: 'Personal is free, for people who let their own AI agent trade in their own brokerage account. SatGate does not trade for anyone or open accounts. It is your tool that sets limits and keeps receipts, like a firewall. It does not pick trades or give investment advice. See which brokerages work on the trading page. SatGate never takes money from your brokerage account.',
+  },
+  {
+    q: 'What counts as personal use?',
+    a: 'One person, using their own accounts and their own money. If you run agents for clients or a company, or more than one person needs access, choose Pro.',
+  },
+  {
+    q: 'What happens after 100,000 calls in a month?',
+    a: 'New orders stop until the next month. You can still check positions, cancel an order, or stop an agent.',
   },
   {
     q: 'What is included in Pro?',
@@ -54,7 +62,7 @@ const PricingPage = () => {
     '@type': 'WebPage',
     name: 'SatGate Pricing',
     url: 'https://satgate.io/pricing',
-    description: 'SatGate plans: free Starter, Personal at $9.99/month, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
+    description: 'SatGate plans: free Starter, free Personal for your own trading, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
     datePublished: '2026-04-27',
     dateModified: '2026-09-27',
     isPartOf: { '@type': 'WebSite', name: 'SatGate', url: 'https://satgate.io' },
@@ -91,7 +99,7 @@ const PricingPage = () => {
     '@type': 'OfferCatalog',
     name: 'SatGate Pricing',
     url: 'https://satgate.io/pricing',
-    description: 'SatGate plans: free Starter, Personal at $9.99/month, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
+    description: 'SatGate plans: free Starter, free Personal for your own trading, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
     dateModified: '2026-09-27',
     itemListElement: [
       {
@@ -107,9 +115,9 @@ const PricingPage = () => {
       {
         '@type': 'Offer',
         name: 'SatGate Personal',
-        price: '9.99',
+        price: '0',
         priceCurrency: 'USD',
-        description: 'For people who let an AI app trade for them. 30 days free. No card to start. $9.99/month. Dollar limits per order, per day and per week. Your agent sees only its own trading account. Orders over an amount you pick wait for your yes. One budget your AI apps can share. Every action your agent takes is recorded in a signed receipt. Stop any agent with one button. See which brokerages work on the trading page.',
+        description: 'For people who let an AI app trade for them. Free for personal use. No card needed. 100,000 agent calls a month. Dollar limits per order, per day and per week. Your agent sees only its own trading account. Orders over an amount you pick wait for your yes. One budget your AI apps can share. Every action your agent takes is recorded in a signed receipt. Stop any agent with one button. See which brokerages work on the trading page.',
         availability: 'https://schema.org/InStock',
         url: personalSignupUrl,
         itemOffered: { '@type': 'Service', name: 'SatGate Personal', serviceType: 'AI agent governance' },
@@ -210,11 +218,11 @@ const PricingPage = () => {
               <p className="text-gray-500 text-sm">For people who let an AI app trade for them.</p>
             </div>
             <div className="mb-6">
-              <span className="text-4xl font-extrabold text-white">$9.99</span>
-              <span className="text-gray-500 text-sm"> / month</span>
-              <p className="text-gray-400 text-sm mt-1">30 days free. No card to start.</p>
+              <span className="text-4xl font-extrabold text-white">Free</span>
+              <p className="text-gray-400 text-sm mt-1">For personal use. No card needed.</p>
             </div>
             <ul className="space-y-3 text-sm text-gray-400 mb-8 flex-1">
+              <li className="flex items-start gap-2"><Check size={16} className="text-pink-400 mt-0.5 shrink-0" />100,000 agent calls a month</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-pink-400 mt-0.5 shrink-0" />Dollar limits per order, per day and per week</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-pink-400 mt-0.5 shrink-0" />Your agent sees only its own trading account</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-pink-400 mt-0.5 shrink-0" />Orders over an amount you pick wait for your yes</li>
@@ -228,7 +236,7 @@ const PricingPage = () => {
               rel="noopener noreferrer"
               className="block text-center py-3 rounded-lg border border-gray-700 font-bold hover:border-gray-500 hover:bg-gray-800 transition"
             >
-              Connect with your own API key (Free 30 days)
+              Connect with your own API key (Free)
             </a>
             <Link href="/trading" className="block text-center text-gray-400 text-sm mt-3 hover:text-white transition">See which brokerages work</Link>
           </div>
