@@ -798,6 +798,9 @@ func (p *Proxy) dispatchAuthenticated(ctx context.Context, req *Request) (*Respo
 			return NewErrorResponse(req.ID, CodePolicyDenied, "token revoked"), nil
 		}
 	}
+	if refused := p.refuseBrokerCall(req); refused != nil {
+		return refused, nil
+	}
 	// Per-token rate limit, before any cost, spend, event or upstream call.
 	if p.limiter != nil {
 		toolName := ""

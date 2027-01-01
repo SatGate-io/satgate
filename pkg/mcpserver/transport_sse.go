@@ -26,9 +26,10 @@ import (
 // with the URL to POST messages to. All JSON-RPC requests are sent via POST;
 // all JSON-RPC responses arrive via the SSE stream.
 type SSETransport struct {
-	baseURL    string
-	headers    map[string]string
-	httpClient *http.Client
+	transportEpoch transportEpoch
+	baseURL        string
+	headers        map[string]string
+	httpClient     *http.Client
 
 	// messageEndpoint is set when server sends the "endpoint" SSE event.
 	messageEndpoint   string
@@ -311,7 +312,7 @@ func (t *SSETransport) handleSSEEvent(upstreamURL, streamURL *url.URL, eventType
 }
 
 func (t *SSETransport) do(req *http.Request) (*http.Response, error) {
-	return doUpstreamRedacted(t.httpClient, req, len(t.headers) > 0, t.redact)
+	return t.transportEpoch.do(t.httpClient, req, len(t.headers) > 0, t.redact)
 }
 
 // failConnect records a refused endpoint as the terminal error, reports it to
@@ -415,6 +416,9 @@ func (t *SSETransport) Close() error {
 
 	t.cancel()
 	t.wg.Wait()
+	if t.transportEpoch.ctx != nil {
+		t.httpClient.CloseIdleConnections()
+	}
 	return nil
 }
 

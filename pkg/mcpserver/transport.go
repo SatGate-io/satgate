@@ -161,7 +161,15 @@ func (t *StdioTransport) Close() error {
 // ProcessTransport wraps a subprocess stdin/stdout as a Transport.
 type ProcessTransport struct {
 	*StdioTransport
-	cmd interface{ Wait() error } // *exec.Cmd
+	cmd            interface{ Wait() error } // *exec.Cmd
+	transportEpoch transportEpoch
+}
+
+func (t *ProcessTransport) WriteMessage(ctx context.Context, msg json.RawMessage) error {
+	if err := t.transportEpoch.check(); err != nil {
+		return err
+	}
+	return t.StdioTransport.WriteMessage(ctx, msg)
 }
 
 // NewProcessTransport creates a transport connected to a subprocess.

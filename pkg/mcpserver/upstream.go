@@ -71,10 +71,12 @@ type UpstreamManager struct {
 	seenLocal map[string]bool
 	// retrying and lastRetry keep the retry of absent or incomplete services
 	// to one at a time, at most every retryEvery.
-	retrying  atomic.Bool
-	lastRetry atomic.Int64
-	retryMu   sync.Mutex
-	retryWG   sync.WaitGroup
+	retrying       atomic.Bool
+	lastRetry      atomic.Int64
+	retryMu        sync.Mutex
+	retryWG        sync.WaitGroup
+	transportEpoch transportEpoch
+	epochSource    func() (context.Context, error)
 }
 
 // track registers a freshly dialed replacement client. It reports false when
@@ -143,6 +145,7 @@ type UpstreamClient struct {
 	complete bool
 	// claimKey is ServiceKey of the config the client was made from.
 	claimKey string
+	epoch    transportEpoch
 
 	// closed is set before the manager closes the transport on purpose, so
 	// readLoop treats the read error that follows as the end of the client
@@ -154,6 +157,7 @@ type UpstreamClient struct {
 	doneInit  sync.Once
 	doneClose sync.Once
 	doneCh    chan struct{}
+	closeErr  error
 }
 
 // done returns a channel that is closed when the client is shut down.
@@ -166,8 +170,11 @@ func (c *UpstreamClient) done() <-chan struct{} {
 func (c *UpstreamClient) shutdown() error {
 	c.closed.Store(true)
 	c.done()
-	c.doneClose.Do(func() { close(c.doneCh) })
-	return c.transport.Close()
+	c.doneClose.Do(func() {
+		close(c.doneCh)
+		c.closeErr = c.transport.Close()
+	})
+	return c.closeErr
 }
 
 // waitBackoff waits d and reports whether the caller may go on: false when the
@@ -213,6 +220,9 @@ func (m *UpstreamManager) Start(ctx context.Context) error {
 	m.viewMu.Lock()
 	m.runCtx = ctx
 	m.viewMu.Unlock()
+	if m.epochSource != nil && m.transportEpoch.check() != nil {
+		return nil // local tools still start; an allowed lookup can retry later
+	}
 	// The first retry of a service that did not answer comes one interval
 	// after Start, not at once.
 	m.lastRetry.Store(time.Now().UnixNano())
@@ -223,6 +233,9 @@ func (m *UpstreamManager) Start(ctx context.Context) error {
 		// Single upstream — sequential (no goroutine overhead)
 		for name, cfg := range startCfg {
 			if err := m.startOne(ctx, name, cfg); err != nil {
+				if m.epochSource != nil && m.transportEpoch.check() != nil {
+					return nil
+				}
 				return err
 			}
 		}
@@ -271,7 +284,7 @@ func (m *UpstreamManager) Start(ctx context.Context) error {
 			continue
 		}
 		m.mu.Lock()
-		if m.closed.Load() {
+		if m.closed.Load() || r.client.closed.Load() {
 			m.mu.Unlock()
 			r.client.shutdown()
 			continue
@@ -287,6 +300,9 @@ func (m *UpstreamManager) Start(ctx context.Context) error {
 	connected := len(m.clients)
 	m.mu.Unlock()
 	if connected == 0 && firstErr != nil {
+		if m.epochSource != nil && m.transportEpoch.check() != nil {
+			return nil
+		}
 		return firstErr
 	}
 	// Settle every tool name now, from the full set of services, so that a
@@ -302,6 +318,11 @@ func (m *UpstreamManager) startOne(ctx context.Context, name string, cfg Upstrea
 		return fmt.Errorf("upstream %q: %w", name, err)
 	}
 	m.mu.Lock()
+	if m.closed.Load() || client.closed.Load() {
+		m.mu.Unlock()
+		_ = client.shutdown()
+		return context.Canceled
+	}
 	m.clients[name] = client
 	m.mu.Unlock()
 
@@ -379,6 +400,16 @@ func (m *UpstreamManager) logConnected(name string, client *UpstreamClient) {
 }
 
 func (m *UpstreamManager) connect(ctx context.Context, name string, cfg UpstreamConfig) (*UpstreamClient, error) {
+	epoch := m.transportEpoch
+	if m.epochSource != nil {
+		var err error
+		if epoch.ctx, err = m.epochSource(); err != nil {
+			return nil, err
+		}
+	}
+	if err := epoch.check(); err != nil {
+		return nil, err
+	}
 	// Refused here too, for an upstream added without LoadConfig.
 	if cfg.ForwardCallerToken {
 		return nil, errForwardCallerToken
@@ -387,26 +418,29 @@ func (m *UpstreamManager) connect(ctx context.Context, name string, cfg Upstream
 	var err error
 	switch cfg.Transport {
 	case "stdio":
-		c, err = m.connectStdio(name, cfg)
+		c, err = m.connectStdio(name, cfg, epoch)
 	case "sse":
-		c, err = m.connectSSE(ctx, name, cfg)
+		c, err = m.connectSSE(ctx, name, cfg, epoch)
 	case "http", "streamable":
-		c, err = m.connectStreamable(ctx, name, cfg)
+		c, err = m.connectStreamable(ctx, name, cfg, epoch)
 	default:
 		return nil, fmt.Errorf("unknown transport %q", cfg.Transport)
 	}
 	if c != nil {
 		c.claimKey = ServiceKey(cfg)
+		c.epoch = epoch
+		m.watchClientEpoch(c)
 	}
 	return c, err
 }
 
-func (m *UpstreamManager) connectSSE(ctx context.Context, name string, cfg UpstreamConfig) (*UpstreamClient, error) {
+func (m *UpstreamManager) connectSSE(ctx context.Context, name string, cfg UpstreamConfig, epoch transportEpoch) (*UpstreamClient, error) {
 	if cfg.URL == "" {
 		return nil, fmt.Errorf("url is required for SSE transport")
 	}
 
 	transport := NewSSETransport(cfg.URL, cfg.Headers, cfg.TLSSkipVerify, m.allowPrivateUpstreams)
+	transport.transportEpoch = epoch
 	transport.SetRedactUpstreamText(m.redacting())
 
 	connectCtx := ctx
@@ -427,12 +461,13 @@ func (m *UpstreamManager) connectSSE(ctx context.Context, name string, cfg Upstr
 	}, nil
 }
 
-func (m *UpstreamManager) connectStreamable(ctx context.Context, name string, cfg UpstreamConfig) (*UpstreamClient, error) {
+func (m *UpstreamManager) connectStreamable(ctx context.Context, name string, cfg UpstreamConfig, epoch transportEpoch) (*UpstreamClient, error) {
 	if cfg.URL == "" {
 		return nil, fmt.Errorf("url is required for streamable HTTP transport")
 	}
 
 	transport := NewStreamableHTTPTransport(cfg.URL, cfg.Headers, cfg.TLSSkipVerify, m.allowPrivateUpstreams)
+	transport.transportEpoch = epoch
 	transport.SetRedactUpstreamText(m.redacting())
 
 	connectCtx := ctx
@@ -453,12 +488,15 @@ func (m *UpstreamManager) connectStreamable(ctx context.Context, name string, cf
 	}, nil
 }
 
-func (m *UpstreamManager) connectStdio(name string, cfg UpstreamConfig) (*UpstreamClient, error) {
+func (m *UpstreamManager) connectStdio(name string, cfg UpstreamConfig, epoch transportEpoch) (*UpstreamClient, error) {
 	if len(cfg.Command) == 0 {
 		return nil, fmt.Errorf("command is required for stdio transport")
 	}
 
 	cmd := exec.Command(cfg.Command[0], cfg.Command[1:]...)
+	if epoch.ctx != nil {
+		cmd = leasedCommand(epoch.ctx, cfg.Command[0], cfg.Command[1:]...)
+	}
 
 	// Least privilege: the base list, the names the configuration passes
 	// through and its own env map. Nothing else of the proxy's environment.
@@ -482,6 +520,7 @@ func (m *UpstreamManager) connectStdio(name string, cfg UpstreamConfig) (*Upstre
 	}
 
 	transport := NewProcessTransport(stdin, stdout, stdin, cmd)
+	transport.transportEpoch = epoch
 
 	return &UpstreamClient{
 		name:      name,
@@ -507,7 +546,7 @@ func (m *UpstreamManager) readLoop(ctx context.Context, client *UpstreamClient) 
 			m.mu.Unlock()
 			if hasCfg && cfg.Transport == "stdio" {
 				published = m.reconnect(ctx, client, "respawning upstream", "upstream respawned successfully", "respawn",
-					func() (*UpstreamClient, error) { return m.connectStdio(client.name, cfg) })
+					func() (*UpstreamClient, error) { return m.connect(ctx, client.name, cfg) })
 			} else if hasCfg && (cfg.Transport == "sse" || cfg.Transport == "http" || cfg.Transport == "streamable") {
 				// Reconnect SSE/streamable upstreams with backoff
 				published = m.reconnect(ctx, client, "reconnecting upstream", "upstream reconnected successfully", "reconnect",
@@ -725,7 +764,7 @@ func (m *UpstreamManager) reconnect(ctx context.Context, client *UpstreamClient,
 		m.mu.Lock()
 		delete(m.inflight, newClient)
 		cur, registered := m.clients[client.name]
-		if client.stopped(ctx) || m.closed.Load() || (registered && cur != client) {
+		if client.stopped(ctx) || newClient.closed.Load() || m.closed.Load() || (registered && cur != client) {
 			m.mu.Unlock()
 			newClient.shutdown()
 			return false
@@ -746,6 +785,9 @@ func (m *UpstreamManager) reconnect(ctx context.Context, client *UpstreamClient,
 
 // sendRequest sends a JSON-RPC request to an upstream and waits for the response.
 func (m *UpstreamManager) sendRequest(ctx context.Context, client *UpstreamClient, method string, params json.RawMessage, timeout time.Duration) (*Response, error) {
+	if err := client.epoch.check(); err != nil {
+		return nil, err
+	}
 	id := m.idCounter.Add(1)
 	idJSON, _ := json.Marshal(id)
 
@@ -802,6 +844,10 @@ func (m *UpstreamManager) sendRequest(ctx context.Context, client *UpstreamClien
 		return nil, fmt.Errorf("upstream timeout after %v", timeout)
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-client.epoch.done():
+		// A frame may already have left; the caller's dispatch record, not
+		// this interruption, establishes whether its outcome is unknown.
+		return nil, context.Canceled
 	}
 }
 
@@ -1106,8 +1152,12 @@ func (m *UpstreamManager) CallSiblingTool(ctx context.Context, parent string, or
 // hasDefaultUpstream reports whether ForwardRequest has a service to send to.
 func (m *UpstreamManager) hasDefaultUpstream() bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	_, ok := m.clients[m.defaultUp]
+	_, configured := m.config[m.defaultUp]
+	m.mu.Unlock()
+	if !ok && configured && m.epochSource != nil && m.transportEpoch.check() == nil {
+		m.kickRetry()
+	}
 	return ok
 }
 
@@ -1117,6 +1167,9 @@ func (m *UpstreamManager) ForwardRequest(ctx context.Context, method string, par
 	client, ok := m.clients[m.defaultUp]
 	m.mu.Unlock()
 	if !ok {
+		if m.epochSource != nil {
+			m.hasDefaultUpstream() // schedule discovery, never replay this request
+		}
 		return nil, fmt.Errorf("no default upstream configured")
 	}
 	return m.sendRequest(ctx, client, method, params, timeout)
@@ -1158,7 +1211,7 @@ func (m *UpstreamManager) addUpstream(ctx context.Context, name string, cfg Upst
 	// Swap into clients map (close old if replacing). A manager closed while
 	// this upstream was connecting keeps nothing.
 	m.mu.Lock()
-	if m.closed.Load() {
+	if m.closed.Load() || client.closed.Load() {
 		m.mu.Unlock()
 		client.shutdown()
 		return fmt.Errorf("upstream manager is closed")
