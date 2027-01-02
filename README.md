@@ -103,7 +103,7 @@ Works with: MCP · OpenAI tools · Anthropic tools · LangChain · CrewAI · Raw
 ### ☁️ Don't want to self-host? Try SatGate Cloud
 
 **Managed SaaS — zero setup, multi-tenant isolation, enterprise dashboard.**<br/>
-Free Observe tier. No credit card required.
+Free for personal use. No card needed.
 
 <a href="https://cloud.satgate.io"><img src="https://img.shields.io/badge/🚀_Try_SatGate_Cloud-Free-blue?style=for-the-badge" alt="Try SatGate Cloud"></a>
 
@@ -352,7 +352,7 @@ The open-source gateway handles protection, budgets, and paid-rail enforcement. 
 - 🏢 **Multi-tenant** — Team isolation, RBAC, SSO/SCIM
 - 📝 **Audit** — Tamper-evident logging, compliance exports
 
-<a href="https://cloud.satgate.io"><strong>Start Free →</strong></a> (Observe is free, up to a fair-use cap)
+<a href="https://cloud.satgate.io"><strong>Start Free →</strong></a> (Free for personal use)
 
 ## Contributing
 
@@ -375,7 +375,7 @@ Apache License 2.0 — see [LICENSE](LICENSE) for details.
 - 🌐 [satgate.io](https://satgate.io) — Website
 - 📝 [Blog](https://satgate.io/blog) — Technical articles
 - 🏢 [Enterprise Governance](https://satgate.io/govern) — CISO/CFO/CTO use cases
-- 💰 [Pricing](https://satgate.io/pricing) — Free Observe tier, Pro for enforcement
+- 💰 [Pricing](https://satgate.io/pricing) — Free for personal use, Pro for teams and client work
 - 🔒 [Security Model](https://satgate.io/security) — Architecture & compliance
 - 🧪 [Sandbox](https://satgate.io/sandbox) — Try without signup
 - 📊 [ROI Calculator](https://satgate.io/roi-calculator) — Estimate savings
