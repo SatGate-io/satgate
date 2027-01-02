@@ -270,6 +270,17 @@ const PricingPage = () => {
         </p>
       </section>
 
+      <section className="pb-16 px-6" aria-labelledby="our-commitment">
+        <div className="max-w-3xl mx-auto p-6 rounded-xl bg-gray-900 border border-gray-800">
+          <h2 id="our-commitment" className="text-xl font-bold text-white mb-3">Our commitment</h2>
+          <p className="text-gray-400 leading-relaxed">
+            For personal use, dollar limits, approvals, the stop button and signed receipts will never move to a paid plan. SatGate&apos;s founder pays for this today. Pro and Enterprise are how we plan to keep it running. The{' '}
+            <Link href="/verify-evidence-pack" className="text-purple-300 hover:text-purple-200 underline underline-offset-4">receipt checker</Link>{' '}
+            is open source, so you can check any receipt yourself.
+          </p>
+        </div>
+      </section>
+
       <section className="pb-16 px-6">
         <div className="max-w-3xl mx-auto text-center">
           <p className="text-gray-400">
