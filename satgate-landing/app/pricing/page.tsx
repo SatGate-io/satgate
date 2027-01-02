@@ -13,12 +13,12 @@ const faqs = [
     a: 'Sign up at https://cloud.satgate.io/cloud/signup and confirm your email. You get 14 days of Pro features free, with no credit card.',
   },
   {
-    q: 'What is included in Starter?',
-    a: 'Starter is free. You get Observe (usage tracking) up to a fair-use cap, 3 routes, default protection and community support.',
+    q: 'What happens when my Pro trial ends?',
+    a: 'Choose Pro to keep going. If you don’t, your account moves to Starter, which is free and only tracks usage: Observe up to a fair-use cap, with 3 routes. If it’s just you and your own accounts, you can choose the free personal plan in the dashboard instead.',
   },
   {
-    q: 'What is the Personal plan?',
-    a: 'Personal is free, for people who let their own AI agent trade in their own brokerage account. SatGate does not trade for anyone or open accounts. It is your tool that sets limits and keeps receipts, like a firewall. It does not pick trades or give investment advice. See which brokerages work on the trading page. SatGate never takes money from your brokerage account.',
+    q: 'What is the Free plan for?',
+    a: 'It is for people who let their own AI agent trade in their own brokerage account. SatGate does not trade for anyone or open accounts. It is your tool that sets limits and keeps receipts, like a firewall. It does not pick trades or give investment advice. See which brokerages work on the trading page. SatGate never takes money from your brokerage account.',
   },
   {
     q: 'What counts as personal use?',
@@ -30,7 +30,7 @@ const faqs = [
   },
   {
     q: 'What is included in Pro?',
-    a: 'Pro is for people who run AI agents for clients or with a team. Pro is $99 a month. You get unlimited Observe, 1 million Control and Admit requests a month, 25 routes, unlimited team members and all three controls: Observe, Control and Admit (the dashboard calls Admit “Charge”). It also includes budgets, token management and priority support. Upgrade yourself by card in the dashboard (Stripe).',
+    a: 'Pro is for people who run AI agents for clients or with a team. Pro is $99 a month. You get unlimited Observe, 1 million Control and Admit requests a month, 25 routes, team members and all three controls: Observe, Control and Admit (the dashboard calls Admit “Charge”). It also includes budgets, token management and priority support. Upgrade yourself by card in the dashboard (Stripe).',
   },
   {
     q: 'Can I start without talking to sales?',
@@ -62,9 +62,9 @@ const PricingPage = () => {
     '@type': 'WebPage',
     name: 'SatGate Pricing',
     url: 'https://satgate.io/pricing',
-    description: 'SatGate plans: free Starter, free Personal for your own trading, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
+    description: 'SatGate plans: Free for personal use, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
     datePublished: '2026-04-27',
-    dateModified: '2026-09-27',
+    dateModified: '2027-01-02',
     isPartOf: { '@type': 'WebSite', name: 'SatGate', url: 'https://satgate.io' },
     about: [
       { '@type': 'Thing', name: 'Economic firewall for AI agents' },
@@ -99,35 +99,25 @@ const PricingPage = () => {
     '@type': 'OfferCatalog',
     name: 'SatGate Pricing',
     url: 'https://satgate.io/pricing',
-    description: 'SatGate plans: free Starter, free Personal for your own trading, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
-    dateModified: '2026-09-27',
+    description: 'SatGate plans: Free for personal use, Pro at $99/month, and custom Enterprise self-host. 14-day free trial of Pro features, no credit card.',
+    dateModified: '2027-01-02',
     itemListElement: [
       {
         '@type': 'Offer',
-        name: 'SatGate Starter',
+        name: 'SatGate Free',
         price: '0',
         priceCurrency: 'USD',
-        description: 'Free. Observe (usage tracking) up to a fair-use cap, 3 routes, default protection, community support.',
-        availability: 'https://schema.org/InStock',
-        url: 'https://cloud.satgate.io/cloud/signup',
-        itemOffered: { '@type': 'Service', name: 'SatGate Starter', serviceType: 'AI agent governance' },
-      },
-      {
-        '@type': 'Offer',
-        name: 'SatGate Personal',
-        price: '0',
-        priceCurrency: 'USD',
-        description: 'For people who let an AI app trade for them. Free for personal use. No card needed. 100,000 agent calls a month. Dollar limits per order, per day and per week. Your agent sees only its own trading account. Orders over an amount you pick wait for your yes. One budget your AI apps can share. Every action your agent takes is recorded in a signed receipt. Stop any agent with one button. See which brokerages work on the trading page.',
+        description: 'For one person, using their own accounts and their own money. Free for personal use. No card needed. 100,000 agent calls a month. Dollar limits per order, per day and per week. Your agent sees only its own trading account. Orders over an amount you pick wait for your yes. One budget your AI apps can share. Every action your agent takes is recorded in a signed receipt. Stop any agent with one button. See which brokerages work on the trading page.',
         availability: 'https://schema.org/InStock',
         url: personalSignupUrl,
-        itemOffered: { '@type': 'Service', name: 'SatGate Personal', serviceType: 'AI agent governance' },
+        itemOffered: { '@type': 'Service', name: 'SatGate Free', serviceType: 'AI agent governance' },
       },
       {
         '@type': 'Offer',
         name: 'SatGate Pro',
         price: '99',
         priceCurrency: 'USD',
-        description: '14-day free trial of Pro features, no credit card. $99/month. Unlimited Observe, 1M Control and Admit requests per month, 25 routes, unlimited team members, all three controls, budgets, token management, priority support. Upgrade by card in the dashboard.',
+        description: '14-day free trial of Pro features, no credit card. $99/month. Unlimited Observe, 1M Control and Admit requests per month, 25 routes, team members, all three controls, budgets, token management, priority support. Upgrade by card in the dashboard.',
         availability: 'https://schema.org/InStock',
         url: 'https://cloud.satgate.io/cloud/signup',
         itemOffered: { '@type': 'Service', name: 'SatGate Pro', serviceType: 'AI agent governance' },
@@ -155,11 +145,11 @@ const PricingPage = () => {
           <h1 className="text-5xl md:text-6xl font-extrabold tracking-tight mb-6">
             Start free.{' '}
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 via-pink-400 to-cyan-400">
-              Four plans.
+              Three plans.
             </span>
           </h1>
           <p className="text-xl text-gray-400 max-w-3xl mx-auto leading-relaxed">
-            Try Pro free for 14 days. No credit card; just confirm your email.
+            Free for personal use. Try Pro free for 14 days, no credit card.
           </p>
         </div>
       </header>
@@ -187,39 +177,15 @@ const PricingPage = () => {
 
       {/* Plans */}
       <section className="pb-10 px-6">
-        <div className="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 items-stretch">
+        <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
           <div className="p-6 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-600 transition flex flex-col">
             <div className="mb-6">
-              <h3 className="text-lg font-bold text-cyan-400 mb-1">Starter</h3>
-              <p className="text-gray-500 text-sm">Free. New accounts start with 14 days of Pro.</p>
+              <h3 className="text-lg font-bold text-pink-400 mb-1">Free</h3>
+              <p className="text-gray-500 text-sm">For one person, using their own accounts and their own money.</p>
             </div>
             <div className="mb-6">
-              <span className="text-4xl font-extrabold text-white">Free</span>
-            </div>
-            <ul className="space-y-3 text-sm text-gray-400 mb-8 flex-1">
-              <li className="flex items-start gap-2"><Check size={16} className="text-cyan-400 mt-0.5 shrink-0" />Observe (usage tracking) up to a fair-use cap</li>
-              <li className="flex items-start gap-2"><Check size={16} className="text-cyan-400 mt-0.5 shrink-0" />3 routes</li>
-              <li className="flex items-start gap-2"><Check size={16} className="text-cyan-400 mt-0.5 shrink-0" />Default protection</li>
-              <li className="flex items-start gap-2"><Check size={16} className="text-cyan-400 mt-0.5 shrink-0" />Community support</li>
-            </ul>
-            <a
-              href="https://cloud.satgate.io/cloud/signup"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block text-center py-3 rounded-lg border border-gray-700 font-bold hover:border-gray-500 hover:bg-gray-800 transition"
-            >
-              Start free trial
-            </a>
-          </div>
-
-          <div className="p-6 rounded-xl bg-gray-900 border border-gray-800 hover:border-gray-600 transition flex flex-col">
-            <div className="mb-6">
-              <h3 className="text-lg font-bold text-pink-400 mb-1">Personal</h3>
-              <p className="text-gray-500 text-sm">For people who let an AI app trade for them.</p>
-            </div>
-            <div className="mb-6">
-              <span className="text-4xl font-extrabold text-white">Free</span>
-              <p className="text-gray-400 text-sm mt-1">For personal use. No card needed.</p>
+              <span className="text-4xl font-extrabold text-white">$0</span>
+              <p className="text-gray-400 text-sm mt-1">No card needed. The dashboard calls this plan Personal.</p>
             </div>
             <ul className="space-y-3 text-sm text-gray-400 mb-8 flex-1">
               <li className="flex items-start gap-2"><Check size={16} className="text-pink-400 mt-0.5 shrink-0" />100,000 agent calls a month</li>
@@ -259,7 +225,7 @@ const PricingPage = () => {
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />Unlimited Observe</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />1M Control and Admit requests per month</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />25 routes</li>
-              <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />Unlimited team members</li>
+              <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />Team members included</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />All three controls: Observe, Control and Admit (called &ldquo;Charge&rdquo; in the dashboard)</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />Budgets and token management</li>
               <li className="flex items-start gap-2"><Check size={16} className="text-purple-400 mt-0.5 shrink-0" />Priority support</li>
@@ -457,7 +423,7 @@ const PricingPage = () => {
                 <h4 className="font-bold text-white">SatGate</h4>
               </div>
               <p className="text-gray-500 text-sm">An economic firewall for AI agents.</p>
-              <p className="text-gray-600 text-xs mt-3">Non-custodial. We never hold your keys.</p>
+              <p className="text-gray-600 text-xs mt-3">Your money stays in your own accounts.</p>
             </div>
             <div>
               <h4 className="font-bold text-white mb-4">Resources</h4>

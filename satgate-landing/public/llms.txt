@@ -185,8 +185,8 @@ Check the prerequisites and whether you have access before running an example. A
 - Node.js SDK: https://www.npmjs.com/package/@satgate/sdk
 
 ## Plans
-- Starter: free. Observe (usage tracking) up to a fair-use cap, 3 routes, default protection, community support.
-- Pro: $99/month. 14-day free trial of Pro features, no credit card; the account is created when you confirm your email. Unlimited Observe, 1M Control and Admit requests per month, 25 routes, unlimited team members, all three controls (the dashboard calls Admit "Charge"), budgets, token management, priority support. Upgrade yourself by card in the dashboard (Stripe).
+- Free (the dashboard calls it Personal): for one person, using their own accounts and their own money. No card needed. 100,000 agent calls a month, dollar limits per order, per day and per week, one budget your AI apps can share, and a signed receipt for every action your agent takes.
+- Pro: $99/month. 14-day free trial of Pro features, no credit card; the account is created when you confirm your email. Unlimited Observe, 1M Control and Admit requests per month, 25 routes, team members, all three controls (the dashboard calls Admit "Charge"), budgets, token management, priority support. Upgrade yourself by card in the dashboard (Stripe). If a trial ends without an upgrade, the account moves to Starter, which is free and only tracks usage.
 - Enterprise: custom pricing, no usage limits. You run the same SatGate software that powers SatGate Cloud on your own servers, with your own database. It does not take policy from SatGate Cloud. SCIM, signed configs in Git, WORM audit export, dedicated support + SLA. Contact: contact@satgate.io.
 - A free 90-day design-partner pilot is available for larger teams that want hands-on help. You don't need it to get started.
 

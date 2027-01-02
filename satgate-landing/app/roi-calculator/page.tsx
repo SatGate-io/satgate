@@ -608,7 +608,7 @@ export default function ROICalculatorPage() {
                 <h4 className="font-bold text-white">SatGate</h4>
               </div>
               <p className="text-gray-500 text-sm">The Economic Firewall for AI agent requests.</p>
-              <p className="text-gray-600 text-xs mt-3">Non-custodial. We never hold your keys.</p>
+              <p className="text-gray-600 text-xs mt-3">Your money stays in your own accounts.</p>
             </div>
             <div>
               <h4 className="font-bold text-white mb-4">Resources</h4>
